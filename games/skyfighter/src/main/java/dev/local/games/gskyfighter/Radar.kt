@@ -108,9 +108,16 @@ internal class Radar {
                 circle(180f,mid-104,54f,0x334eaedd,1f)
                 fighter(180f,mid-106,2.65f,white)
                 text("可用积分   ${pilot.balance}     /     最佳   ${pilot.record}",180f,mid-9,14f,gold,true)
-                button("装甲",20f,mid+15,156f,"生命 ${pilot.maxHp}  +20")
-                button("火力",184f,mid+15,156f,"火力 ×%.2f  ".format(pilot.factor)+if(pilot.factor*30>=100)"满" else "+0.02")
-                text("点击上方任一属性，消耗 1 积分永久升级",180f,mid+78,12f,muted)
+                fun upgrade(part: Upgrade, x: Float, value: String, gain: String) {
+                    buttons.add(Button(part.label,RectF(x,mid+10,x+102,mid+70)))
+                    box(x,mid+10,102f,60f,tile)
+                    text(value,x+51,mid+29,15f,white,true)
+                    text(part.label+"  "+gain,x+51,mid+51,12f,aqua)
+                }
+                upgrade(Upgrade.ARMOR,20f,"${pilot.maxHp} 生命","+20")
+                upgrade(Upgrade.POWER,129f,"×%.2f".format(pilot.factor),if(pilot.factor*30>=100)"已满" else "+0.02")
+                upgrade(Upgrade.ENGINE,238f,"${pilot.maxSpeed} 像素/秒","+10")
+                text("点击属性，消耗 1 积分永久升级",180f,mid+86,12f,muted)
                 button("出击",20f,mid+104,320f,"开始出击",true)
                 button("作战指南",20f,mid+160,156f)
                 button("飞行成就",184f,mid+160,156f)
@@ -129,7 +136,7 @@ internal class Radar {
             Page.GUIDE -> {
                 text("作战指南",180f,mid-243,26f,white,true)
                 val rows = listOf(
-                    "拖动战机  /  自动开火" to "持续按住追赶手指，1 秒加速至最快。",
+                    "拖动战机  /  自动开火" to "0.7 秒达到极速，升级引擎可提高速度。",
                     "生存 30 秒  /  每 4 关迎战首领" to "击毁首领过关。陨石撞击致命，无法弹反。",
                     "0.3 秒内完成手势" to "左右往返两次闪避 1 秒，画圈弹反 1 秒。",
                     "上下往返两次跃迁" to "危险在 50 像素以内时，瞬移至安全位置。",
@@ -145,7 +152,7 @@ internal class Radar {
             }
             Page.PAUSE -> {
                 text("飞行暂停",180f,mid-142,28f,white,true)
-                button("音乐",38f,mid-82,136f,"全局音乐  "+if(audio.music)"开" else "关")
+                button("音乐",38f,mid-82,136f, "音乐  "+if(audio.music)"开" else "关")
                 button("音效",186f,mid-82,136f,"音效  "+if(audio.sound)"开" else "关")
                 button("继续飞行",38f,mid-16,284f,primary=true)
                 button("返回机库",38f,mid+42,284f)

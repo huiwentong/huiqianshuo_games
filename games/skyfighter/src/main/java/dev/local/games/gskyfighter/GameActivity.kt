@@ -1,8 +1,6 @@
 package dev.local.games.gskyfighter
 
 import android.content.Context
-import android.media.AudioManager
-import android.media.ToneGenerator
 import android.os.Bundle
 import android.view.*
 import androidx.activity.ComponentActivity
@@ -22,6 +20,11 @@ class GameActivity : ComponentActivity() {
         })
     }
 
+    override fun onDestroy() {
+        screen.dispose()
+        super.onDestroy()
+    }
+
     override fun onPause() {
         screen.pauseFlight()
         screen.silence()
@@ -34,9 +37,9 @@ internal enum class Page { BASE, PLAY, PAUSE, WIN, LOSS, GUIDE, RECORDS }
 internal class Cockpit(private val host: GameActivity, private val recordsOnly: Boolean) : View(host) {
     private val prefs = host.getSharedPreferences("skyfighter", Context.MODE_PRIVATE)
     private val pilot = Pilot(prefs.getInt("coins",0),prefs.getInt("armor",0),prefs.getInt("power",0),
-        prefs.getInt("score",0),prefs.getInt("stage",0))
+        prefs.getInt("score",0),prefs.getInt("stage",0),prefs.getInt("engine",0))
     private val audio = AudioSettings(host)
-    private var tone: ToneGenerator? = null
+    private val mixer = BattleAudio(host,audio)
     private val radar = Radar()
     private val gesture = Gesture()
     private var page = if (recordsOnly) Page.RECORDS else Page.BASE
@@ -68,21 +71,15 @@ internal class Cockpit(private val host: GameActivity, private val recordsOnly: 
 
     private fun store() {
         prefs.edit().putInt("coins",pilot.balance).putInt("armor",pilot.armor)
-            .putInt("power",pilot.power).putInt("score",pilot.record).putInt("stage",pilot.stage).apply()
+            .putInt("power",pilot.power).putInt("score",pilot.record).putInt("stage",pilot.stage)
+            .putInt("engine",pilot.engine).apply()
     }
 
-    private fun beep(code: Int) {
-        if (!audio.sound) return
-        if (tone == null) tone = runCatching { ToneGenerator(AudioManager.STREAM_MUSIC, 36) }.getOrNull()
-        tone?.startTone(code, 85)
-    }
-
-    fun silence() {
-        tone?.release()
-        tone = null
-    }
+    fun silence() = mixer.pause()
+    fun dispose() = mixer.close()
 
     private fun show(next: Page) {
+        val resume = page == Page.PAUSE
         page = next
         last = 0
         elapsed = 0
@@ -91,7 +88,15 @@ internal class Cockpit(private val host: GameActivity, private val recordsOnly: 
         button = null
         flight?.release()
         gesture.reset()
-        if (next != Page.PLAY) silence()
+        if (next == Page.PLAY) {
+            val f = checkNotNull(flight)
+            f.onCue = mixer::play
+            mixer.start(resume, f.bossRound)
+        } else {
+            silence()
+            if (next == Page.WIN) mixer.play(Cue.WIN)
+            if (next == Page.LOSS) mixer.play(Cue.LOSS)
+        }
         if (next == Page.BASE) flight = null
         store()
         invalidate()
@@ -126,7 +131,7 @@ internal class Cockpit(private val host: GameActivity, private val recordsOnly: 
             "返回大厅" -> host.finish()
             "音效" -> { audio.sound = !audio.sound; if (!audio.sound) silence() }
             "音乐" -> audio.music = !audio.music
-            "装甲", "火力" -> { pilot.buy(id == "装甲"); store() }
+            else -> Upgrade.entries.find { it.label == id }?.let { pilot.buy(it); store() }
         }
         invalidate()
     }
@@ -136,20 +141,13 @@ internal class Cockpit(private val host: GameActivity, private val recordsOnly: 
         if (last != 0L) elapsed += (now-last).coerceIn(0L,250_000_000L)
         last = now
         val oldScore = f.score
-        val oldHp = f.hp
         while (elapsed >= 16_666_667L && !f.done) {
             f.step()
             elapsed -= 16_666_667L
         }
         if (f.score != oldScore) store()
         if (f.done) show(if (f.won) Page.WIN else Page.LOSS)
-        else {
-            when {
-                f.hp < oldHp -> beep(ToneGenerator.TONE_PROP_NACK)
-                f.score > oldScore -> beep(ToneGenerator.TONE_PROP_BEEP)
-            }
-            postInvalidateOnAnimation()
-        }
+        else postInvalidateOnAnimation()
     }
 
     override fun onDraw(canvas: android.graphics.Canvas) {
@@ -199,7 +197,7 @@ internal class Cockpit(private val host: GameActivity, private val recordsOnly: 
                     val current = k == event.historySize
                     val px = ((if (current) event.getX(j) else event.getHistoricalX(j,k))-offset)/scale
                     val py = ((if (current) event.getY(j) else event.getHistoricalY(j,k))-dy)/scale
-                    if (hypot(px-startX,py-startY)>8) tapped = false
+                    if (hypot(px-startX,py-startY)>3) tapped = false
                     val time = if (current) event.eventTime else event.getHistoricalEventTime(k)
                     val trick = gesture.add(time,px,py)
                     if (trick != null) {

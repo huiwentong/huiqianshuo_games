@@ -10,16 +10,54 @@ class FlightTest {
     @Test fun accelerationAndRelease() {
         val f = game()
         f.steer(180f,0f)
-        repeat(30) { f.step() }
-        check(f.speed == 180f)
-        repeat(30) { f.step() }
+        repeat(21) { f.step() }
+        check(f.speed == 315f)
+        repeat(20) { f.step() }
+        check(f.speed < 360f)
+        f.step()
         check(f.speed == 360f)
         val y = f.plane.y
         f.step()
-        check(f.plane.y == y-6)
+        check(abs(f.plane.y - (y-360f/60)) < .001f)
         f.release()
         f.step()
-        check(f.plane.y == y-6)
+        check(f.speed == 0f && abs(f.plane.y - (y-360f/60)) < .001f)
+    }
+
+    @Test fun engineUpgradeAndContinuousDrag() {
+        val f = game()
+        f.pilot.balance = 1
+        repeat(2) { f.pilot.buy(Upgrade.ENGINE) }
+        check(f.pilot.balance == 0 && f.pilot.maxSpeed == 370)
+        f.steer(180f,0f)
+        repeat(42) { f.step() }
+        check(f.speed == 370f)
+        f.steer(180f,f.plane.y-1)
+        repeat(3) { f.step() }
+        val y = f.plane.y
+        f.steer(180f,0f)
+        f.step()
+        check(abs(f.plane.y - (y-370f/60)) < .001f)
+        f.steer(f.plane.x,f.plane.y)
+        repeat(5) { f.step() }
+        check(f.speed == 0f)
+    }
+
+    @Test fun combatCues() {
+        val f = game()
+        val heard = mutableListOf<Cue>()
+        f.onCue = { heard.add(it) }
+        f.step()
+        check(heard == listOf(Cue.SHOT))
+        f.collect(Pack.BEAM)
+        f.ultimate()
+        check(heard.takeLast(2) == listOf(Cue.SUPPLY, Cue.SHIELD))
+        f.immune = 0
+        f.hp = 130f
+        repeat(2) { f.shots.add(Shot(f.plane.x,f.plane.y,0f,0f,10f,false)) }
+        f.step()
+        check(heard.takeLast(2) == listOf(Cue.HIT,Cue.LOW))
+        check(heard.count { it == Cue.LOW } == 1)
     }
 
     @Test fun gesturesWithinWindow() {
@@ -176,9 +214,9 @@ class FlightTest {
         next.collect(Pack.POWER)
         next.collect(Pack.WIDE)
         check(p.record==14 && p.stage==2 && p.balance==2)
-        p.buy(true)
-        p.buy(false)
-        p.buy(true)
+        p.buy(Upgrade.ARMOR)
+        p.buy(Upgrade.POWER)
+        p.buy(Upgrade.ARMOR)
         check(p.balance==0 && p.maxHp==520 && p.factor==1.02f)
     }
 }
