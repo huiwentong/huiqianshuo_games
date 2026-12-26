@@ -96,10 +96,11 @@ fun LobbyScreen(games: List<GameEntry>, music: Boolean, sound: Boolean, track: S
                 Poster(games[selected], accents[selected % accents.size],
                     (height - 480.dp).coerceIn(110.dp, 260.dp), onOpen)
                 BoxWithConstraints(Modifier.fillMaxWidth().padding(top = gap)) {
-                    val columns = games.size.coerceAtMost(4)
-                    val width = ((maxWidth - 8.dp * (columns - 1)) / columns).coerceAtLeast(74.dp)
+                    val columns = games.size.coerceAtMost(5)
+                    val spacing = if (maxWidth < 360.dp) 4.dp else 8.dp
+                    val width = ((maxWidth - spacing * (columns - 1)) / columns).coerceAtLeast(58.dp)
                     Row(Modifier.align(Alignment.Center).horizontalScroll(rememberScrollState()).selectableGroup(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        horizontalArrangement = Arrangement.spacedBy(spacing)) {
                         games.forEachIndexed { i, game ->
                             val shape = RoundedCornerShape(16.dp)
                             Column(Modifier.width(width).clip(shape)
@@ -108,17 +109,19 @@ fun LobbyScreen(games: List<GameEntry>, music: Boolean, sound: Boolean, track: S
                                 .selectable(i == selected, role = Role.RadioButton) { selectedId = game.info.id }
                                 .padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                                 Image(painterResource(game.info.icon), null, Modifier.size(46.dp))
-                                Label(game.info.name, 12, if (i == selected) gold else Color.White,
+                                Label(game.info.name, if (width < 64.dp) 11 else 12, if (i == selected) gold else Color.White,
                                     Modifier.padding(top = 4.dp))
                             }
                         }
                     }
                 }
-                games.forEach { game ->
-                    game.recordsIntent(context)?.let { records ->
-                        Label("🏆  ${game.info.name} · 成就与战绩  ›", 14, modifier = Modifier
-                            .clip(CircleShape).clickable(role = Role.Button) { onOpen(records) }
-                            .padding(horizontal = 14.dp, vertical = 15.dp))
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    games.forEach { game ->
+                        game.recordsIntent(context)?.let { records ->
+                            Label("🏆 ${game.info.name}战绩", 14, modifier = Modifier.weight(1f)
+                                .clip(CircleShape).clickable(role = Role.Button) { onOpen(records) }
+                                .padding(vertical = 15.dp))
+                        }
                     }
                 }
                 Row(Modifier.fillMaxWidth().background(Color(0xFF41376B), CircleShape)
