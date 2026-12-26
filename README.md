@@ -2,12 +2,11 @@
 
 [多 Agent 与 Worktree 开发流程](docs/WORKTREE.md) · [协作规范](AGENTS.md) · [游戏模板](templates/game-template)
 
-一个 APK 内含四款离线游戏。点击大厅卡片进入游戏，气球成就和战绩另有独立入口。大厅音效开关适用于全部游戏，音乐开关控制有背景音乐的游戏。
+大厅提供三款离线游戏。选择游戏后点击“开始游戏”，气球成就和战绩另有独立入口。大厅音效开关适用于全部游戏，音乐开关控制大厅和有背景音乐的游戏。
 
 | 游戏 | 开始游玩 | 本机保存 |
 | --- | --- | --- |
 | [快乐戳气球](games/balloon/README.md) | 点“开始闯关”，收集星星并避开炸弹 | 关卡、成就、战绩 |
-| [贪吃蛇](games/snake/README.md) | 选经典或限时，滑动或按方向键采果 | 模式和各模式最高分 |
 | [消消乐](games/match3/README.md) | 点击或滑动交换相邻宝石，限步达标 | 关卡和最佳成绩 |
 | [打砖块](games/brick/README.md) | 发球后左右拖动挡板，接住道具 | 解锁进度和各关最高分 |
 
@@ -57,5 +56,5 @@ adb version
 
 ## 验证与试玩
 
-- 运行 `.\scripts\test-game.ps1` 单独模拟气球对局。加上 `-Id snake`、`-Id match3`、`-Id brick` 或 `-Id balloon` 会构建整个应用并运行指定游戏的规则测试。
+- 运行 `.\scripts\test-game.ps1` 单独模拟气球对局。加上 `-Id match3`、`-Id brick` 或 `-Id balloon` 会构建整个应用并运行指定游戏的规则测试。
 - 本机可运行 `.\scripts\play-desktop.ps1` 使用已安装的 Android Studio Layoutlib 试玩。修改代码后先重新构建。桌面版使用鼠标和独立的 `.cache/desktop-profile.txt` 存档，不与 APK 同步。

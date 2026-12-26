@@ -96,7 +96,8 @@ fun LobbyScreen(games: List<GameEntry>, music: Boolean, sound: Boolean, track: S
                 Poster(games[selected], accents[selected % accents.size],
                     (height - 480.dp).coerceIn(110.dp, 260.dp), onOpen)
                 BoxWithConstraints(Modifier.fillMaxWidth().padding(top = gap)) {
-                    val width = ((maxWidth - 24.dp) / 4).coerceAtLeast(74.dp)
+                    val columns = games.size.coerceAtMost(4)
+                    val width = ((maxWidth - 8.dp * (columns - 1)) / columns).coerceAtLeast(74.dp)
                     Row(Modifier.align(Alignment.Center).horizontalScroll(rememberScrollState()).selectableGroup(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         games.forEachIndexed { i, game ->

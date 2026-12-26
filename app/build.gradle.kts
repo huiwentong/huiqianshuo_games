@@ -24,7 +24,6 @@ android {
 dependencies {
     implementation(project(":core:game-api"))
     implementation(project(":games:balloon"))
-    implementation(project(":games:snake"))
     implementation(project(":games:match3"))
     implementation(project(":games:brick"))
     implementation(project(":games:skyfighter"))

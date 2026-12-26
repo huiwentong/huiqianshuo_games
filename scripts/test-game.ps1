@@ -12,7 +12,6 @@ if ($PSBoundParameters.ContainsKey('Id')) {
     if ($LASTEXITCODE) { throw "Module test or integration build failed: $Id" }
     # These games ship deterministic Kotlin simulations outside JUnit.
     $checks = @{
-        snake = 'tests/run.ps1'
         match3 = 'tests/check.ps1'
         brick = 'test-rules.ps1'
     }

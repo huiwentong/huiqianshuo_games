@@ -26,7 +26,6 @@ dependencyResolutionManagement {
 rootProject.name = "AndroidDev"
 include(":app", ":core:game-api")
 include(":games:balloon")
-include(":games:snake")
 include(":games:match3")
 include(":games:brick")
 include(":games:skyfighter")
