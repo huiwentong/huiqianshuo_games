@@ -4,7 +4,7 @@
 <node TEXT="无敌打飞机" FOLDED="false" ID="ID_100000" CREATED="1798273338249" MODIFIED="1798273338249" COLOR="#ffffff" BACKGROUND_COLOR="#173554" STYLE="bubble">
 <font SIZE="22" BOLD="true"/>
 <hook NAME="MapStyle">
-    <properties edgeColorConfiguration="#808080ff,#ff0000ff,#0000ffff,#00ff00ff,#ff00ffff,#00ffffff,#7c0000ff,#00007cff,#007c00ff,#7c007cff,#007c7cff,#7c7c00ff" auto_compact_layout="true" fit_to_viewport="false" show_icons="BESIDE_NODES" show_tags="UNDER_NODES" show_note_icons="true" showTagCategories="false" show_icon_for_attributes="true"/>
+    <properties edgeColorConfiguration="#808080ff,#ff0000ff,#0000ffff,#00ff00ff,#ff00ffff,#00ffffff,#7c0000ff,#00007cff,#007c00ff,#7c007cff,#007c7cff,#7c7c00ff" show_icon_for_attributes="true" auto_compact_layout="true" show_tags="UNDER_NODES" show_note_icons="true" fit_to_viewport="false" show_icons="BESIDE_NODES" showTagCategories="false"/>
     <tags category_separator="::"/>
 
 <map_styles>
@@ -93,7 +93,7 @@
 </node>
 <node TEXT="移动有哪些限制？" ID="ID_100013" CREATED="1798273338251" MODIFIED="1798273338251">
 <node TEXT="飞机会用移速上限，如果手移动的太快飞机会飞到最大速度后继续朝着手的目标位置前进" ID="ID_433774565" CREATED="1798273574460" MODIFIED="1798273635085"/>
-<node TEXT="且飞机会有一个加速度的设置从静止到开始移动会有一个1s的加速过程。" ID="ID_860931201" CREATED="1798273635634" MODIFIED="1798273697873"/>
+<node TEXT="且飞机会有一个加速度的设置从静止到开始移动会有一个0.7s的加速过程。" ID="ID_860931201" CREATED="1798273635634" MODIFIED="1798279729654"/>
 </node>
 <node TEXT="有哪些额外操控：" ID="ID_1534027638" CREATED="1798275455401" MODIFIED="1798275469338">
 <node TEXT="手指反复左右移动(0.3s内←→←→)启动闪避功能（1s内不收任何伤害）" ID="ID_1611844949" CREATED="1798275470225" MODIFIED="1798275583475"/>
@@ -203,9 +203,13 @@
 <node TEXT="初始：500" ID="ID_1737980604" CREATED="1798275342495" MODIFIED="1798275350413"/>
 <node TEXT="积分兑换生命值比例：1积分：20生命值" ID="ID_327437021" CREATED="1798275357991" MODIFIED="1798275389224"/>
 </node>
-<node TEXT="伤害放大倍率" ID="ID_1129758734" CREATED="1798275391453" MODIFIED="1798275404387">
+<node TEXT="伤害放大倍率" FOLDED="true" ID="ID_1129758734" CREATED="1798275391453" MODIFIED="1798275404387">
 <node TEXT="初始：1" ID="ID_196863174" CREATED="1798275405414" MODIFIED="1798275410774"/>
 <node TEXT="积分兑换伤害比例：1积分：0.02倍率" ID="ID_1297768857" CREATED="1798275412238" MODIFIED="1798275440629"/>
+</node>
+<node TEXT="最大速度" ID="ID_657767055" CREATED="1798279739747" MODIFIED="1798279744215">
+<node TEXT="初始：200像素/s" ID="ID_1004263935" CREATED="1798279744698" MODIFIED="1798279765648"/>
+<node TEXT="积分兑换速度比例：1积分：10像素/秒" ID="ID_1954291743" CREATED="1798279766110" MODIFIED="1798279796027"/>
 </node>
 </node>
 </node>
