@@ -1,0 +1,137 @@
+package dev.local.balloons
+
+import kotlin.random.Random
+
+fun main() {
+    val g = Round(Random(1234))
+    check(g.screen == Screen.LOBBY)
+    g.menu(Screen.HOME)
+    val home=g.balls.first()
+    check(g.tap(home.x,home.y) && g.score==0L)
+    g.reset()
+    g.pause()
+    g.tick(200f)
+    check(g.remaining==85L && !g.tap(200f,200f))
+    g.resume()
+    g.balls.clear()
+    fun add(x:Float,k:Kind) {
+        g.balls += Balloon(0,x,240f,40f,50f,0f,1,k,false)
+    }
+    add(50f,Kind.RAINBOW)
+    add(110f,Kind.BOMB)
+    add(180f,Kind.HEART)
+    add(230f,Kind.STAR)
+    check(g.tap(50f,240f) && g.score==6L && g.balls.single().kind==Kind.BOMB)
+    check(g.tap(110f,240f) && g.score==0L && g.bombs==1)
+    repeat(90) { g.tick(.05f) }
+    val bird = checkNotNull(g.bird)
+    val x=bird.x
+    g.tick(.1f)
+    check(x!=bird.x && g.tap(bird.x,bird.y) && g.score==10L && g.bird==null)
+    g.tick(85f)
+    check(g.screen==Screen.LOST && !g.tap(110f,240f) && g.profile.attempts==1L)
+    g.reset()
+    check(g.level==1L && g.remaining==85L)
+    g.tick(84.96f)
+    g.balls.clear()
+    repeat(10) {
+        add(180f,Kind.STAR)
+        check(g.tap(180f,240f))
+    }
+    g.tick(1f)
+    check(g.screen==Screen.WON && g.profile.wins==1L)
+    val p=Profile()
+    p.restore(g.profile.encode())
+    check(p.unlocked==2L && p.history.size==2 && p.birds==1L && p.bombs==1L && p.stars==40L)
+    g.reset()
+    check(g.level==2L && g.goal==33L)
+    fun debut(k:Kind): Round {
+        val model=Round(Random(45))
+        model.profile.wins=cards.first {it.kind==k}.unlock-1
+        model.reset()
+        model.tick(4f)
+        check(model.bird?.kind==k)
+        return model
+    }
+    fun Round.catch() {
+        val b=checkNotNull(this.bird)
+        check(tap(b.x,b.y))
+    }
+    val clock=debut(Kind.CLOCK)
+    val seconds=clock.remaining
+    clock.catch()
+    check(clock.remaining==seconds+3)
+    val bad=debut(Kind.BAD)
+    bad.balls.clear()
+    repeat(2) {
+        bad.balls+=Balloon(0,50f,160f,40f,50f,0f,1,Kind.STAR,false)
+        check(bad.tap(50f,160f))
+    }
+    bad.catch()
+    check(bad.score==1L)
+    val empty=debut(Kind.BAD)
+    empty.catch()
+    check(empty.score==0L)
+    val blast=debut(Kind.BURST)
+    blast.catch()
+    check(blast.score==0L && blast.bombs==0 && blast.balls.none{it.y+it.r>=0 && it.y-it.r<=blast.height})
+    val luck=debut(Kind.LUCK)
+    val pos=luck.balls.map{it.x to it.y}
+    luck.catch()
+    luck.tick(1f)
+    check(luck.bonus==4f && luck.treats.size==21)
+    for(b in luck.treats.toList()) check(luck.tap(luck.tx(b),luck.ty(b)))
+    check(luck.treats.size==21 && luck.score==21L)
+    luck.pause()
+    luck.tick(10f)
+    luck.resume()
+    luck.tick(4f)
+    check(luck.bonus==0f && luck.elapsed==4.0 && luck.balls.map{it.x to it.y}==pos)
+    luck.tick(1f)
+    check(luck.elapsed==5.0)
+    val flash=debut(Kind.FLASH)
+    val orig=flash.bird!!.x
+    flash.tick(.99f)
+    check(flash.bird!!.x==orig)
+    flash.tick(.03f)
+    check(flash.bird!!.x!=orig)
+    flash.catch()
+    flash.tick(1f)
+    check(flash.screen==Screen.WON && flash.instant && flash.profile.unlocked==7L)
+    val longGame=Round(Random(12))
+    longGame.profile.wins=999999
+    longGame.reset()
+    check(longGame.goal==3000027L && longGame.budget==4000081L)
+    repeat(6000){longGame.tick(.05f)}
+    check(longGame.flashes==2)
+    for(c in cards) check(longGame.flightSpeed(c.kind)>clock.flightSpeed(c.kind))
+    check(longGame.flightSpeed(Kind.LUCK)==longGame.flightSpeed(Kind.BIRD))
+    for (lanes in 4..5) for (level in listOf(1L,4L,6L,10L,31L,100L)) {
+        val model=Round(Random(987))
+        model.lanes=lanes
+        model.width=lanes*100f
+        model.height=if(lanes==4) 820f else 665f
+        var passed=0
+        var worst=0
+        repeat(100) {
+            model.profile.wins=level-1
+            model.reset()
+            var frames=0
+            while(model.screen==Screen.PLAY) {
+                model.tick(.05f)
+                if(++frames%20==0) {
+                    val b=model.balls.filter { it.kind==Kind.BASIC && it.y in 120f..model.height-45 &&
+                        (model.bird?.distance(it.x,it.y) ?: 100f)>78f }.minByOrNull { it.y }
+                    if(b!=null) model.tap(b.x,b.y)
+                }
+            }
+            if(model.screen==Screen.WON) passed++
+            worst=maxOf(worst,model.profile.history.first().seconds)
+            check(model.birds==0 && model.bombs==0)
+        }
+        println("lanes=$lanes level=$level wins=$passed/100 slowest=$worst budget=${model.budget}")
+        check(passed>=95 && model.profile.history.size==100)
+    }
+    println("PASS")
+}
+
