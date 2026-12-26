@@ -76,9 +76,10 @@ class GameActivity : ComponentActivity() {
             orientation = LinearLayout.VERTICAL
             minimumHeight = dp(54)
             background = tile(if (selected) mint else Color.WHITE, 16, if (selected) navy else 0)
+            isSelected = selected
             contentDescription = label
             setOnClickListener {
-                paper.finishGesture()
+                paper.flushTap()
                 action()
             }
         }
@@ -104,11 +105,13 @@ class GameActivity : ComponentActivity() {
             }
             rail.addView(box, LinearLayout.LayoutParams(-1,-2,1f).apply { setMargins(dp(2),dp(3),dp(2),dp(3)) })
         }
-        item("铅笔","✏️",paper.tool == Tool.LINE) { choose(Tool.LINE) }
-        item("刷子","🖌️",paper.tool == Tool.BRUSH) { options(3) }
+        item("铅笔","✏️",paper.tool == Tool.PENCIL) { choose(Tool.PENCIL) }
+        item("刷子","🖌️",paper.tool == Tool.BRUSH) { brushOptions() }
         item("颜料","") { options(10) }
         item("图章","⭐",paper.tool == Tool.STAMP) { options(9) }
         item("橡皮擦","▰",paper.tool == Tool.ERASE) { choose(Tool.ERASE) }
+        item("移动","✥",paper.tool == Tool.MOVE) { choose(Tool.MOVE) }
+        item("撤销","↶") { if (!paper.undo()) notifyUser("还没有可以撤销的动作") }
         item("新画纸","📄") {
             AlertDialog.Builder(this).setTitle("换一张新画纸？")
                 .setMessage("当前画面会清空，想保留请先保存到相册。")
@@ -127,6 +130,14 @@ class GameActivity : ComponentActivity() {
         paper.tool = tool
         closeOptions()
         toolbar()
+        for (i in 0 until rail.childCount) {
+            val v = rail.getChildAt(i)
+            if (v.isSelected) {
+                v.scaleX = .82f
+                v.scaleY = .82f
+                v.animate().scaleX(1f).scaleY(1f).setDuration(180).start()
+            }
+        }
     }
 
     private fun closeOptions() {
@@ -146,15 +157,15 @@ class GameActivity : ComponentActivity() {
             setPadding(dp(12),dp(12),dp(12),dp(12))
         }
         val colors = count == 10
-        val brushes = count == 3
+
         val names = when {
             colors -> listOf("红","橙","黄","黄绿","绿","青","蓝","紫","粉","深蓝")
-            brushes -> listOf("圆头","宽刷","星星")
+
             else -> stampNames
         }
         val selected = when {
             colors -> palette.indexOf(paper.ink)
-            brushes -> paper.brush
+
             else -> paper.shape
         }
         val columns = if (colors) 2 else 3
@@ -167,9 +178,9 @@ class GameActivity : ComponentActivity() {
                     when {
                         colors -> {
                             paper.ink = palette[i]
-                            choose(if (paper.tool == Tool.ERASE) Tool.BRUSH else paper.tool)
+                            choose(if (paper.tool == Tool.ERASE || paper.tool == Tool.MOVE) Tool.BRUSH else paper.tool)
                         }
-                        brushes -> { paper.brush = i; choose(Tool.BRUSH) }
+
                         else -> { paper.shape = i; choose(Tool.STAMP) }
                     }
                 }
@@ -180,24 +191,98 @@ class GameActivity : ComponentActivity() {
                     override fun onDraw(canvas: Canvas) {
                         val x = width / 2f
                         val y = height / 2f
-                        when {
-                            colors -> canvas.drawCircle(x,y,y*.86f,paint)
-                            !brushes -> stamp(canvas,i,x,y,height.toFloat(),paint)
-                            i == 2 -> stamp(canvas,8,x,y,height.toFloat(),paint)
-                            else -> {
-                                paint.strokeCap = Paint.Cap.ROUND
-                                paint.strokeWidth = y * (if (i == 0) .46f else .94f)
-                                canvas.drawLine(x-y*.65f,y*1.35f,x+y*.65f,y*.65f,paint)
-                            }
-                        }
+                        if (colors) canvas.drawCircle(x,y,y*.86f,paint)
+                        else stamp(canvas,i,x,y,height.toFloat(),paint)
                     }
                 },0,LinearLayout.LayoutParams(-1, (side * .59f).toInt()))
                 line.addView(box,side,side)
             }
         }
         shade.addView(panel,FrameLayout.LayoutParams(-2,-2,Gravity.CENTER))
+        showOptions(shade)
+    }
+
+    private fun showOptions(shade: View) {
         chooser = shade
         root.addView(shade)
+        shade.alpha = 0f
+        shade.animate().alpha(1f).setDuration(150).start()
+    }
+
+    private fun brushOptions() {
+        val shade = FrameLayout(this).apply {
+            setBackgroundColor(0x55223659)
+            isSoundEffectsEnabled = audio.sound
+            setOnClickListener { closeOptions() }
+        }
+        val column = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+        }
+        val side = minOf(dp(82),(root.width-dp(52))/4)
+        var thickness = paper.thickness
+        var brush = paper.brush
+        fun section(title: String, labels: List<String>, widths: Boolean) {
+            val group = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                background = tile(Color.WHITE,20)
+                setPadding(dp(8),dp(10),dp(8),dp(12))
+                isClickable = true
+                addView(TextView(this@GameActivity).apply {
+                    text = title
+                    textSize = 17f
+                    setTextColor(navy)
+                    gravity = Gravity.CENTER
+                    setPadding(0,0,0,dp(8))
+                })
+            }
+            val row = LinearLayout(this)
+            fun refresh() {
+                for (i in labels.indices) {
+                    val selected = i == if (widths) thickness else brush
+                    val v = row.getChildAt(i)
+                    v.isSelected = selected
+                    v.background = tile(if (selected) mint else Color.WHITE,16,if (selected) navy else 0)
+                }
+            }
+            for (i in labels.indices) {
+                val choice = button(labels[i],"",false) {
+                    if (widths) thickness = i else brush = i
+                    refresh()
+                }
+                choice.isSoundEffectsEnabled = audio.sound
+                choice.addView(object : View(this) {
+                    override fun onDraw(canvas: Canvas) {
+                        val y = height/2f
+                        val x = width/2f
+                        if (widths) {
+                            canvas.drawCircle(x,y,y*sizes[i]/42,Paint(Paint.ANTI_ALIAS_FLAG).apply { color = paper.ink })
+                        } else {
+                            val trace = Trace(i,y*.55f,paper.ink,x*.34f,y*1.38f)
+                            for (k in 1..12) trace.extend(x*(.34f+k*.11f),y*(1.38f-k*.065f))
+                            trace.draw(canvas)
+                        }
+                    }
+                },0,LinearLayout.LayoutParams(-1,side/2))
+                row.addView(choice,side,side)
+            }
+            refresh()
+            group.addView(row)
+            column.addView(group,LinearLayout.LayoutParams(-2,-2).apply { bottomMargin = dp(10) })
+        }
+        section("笔刷粗细",listOf("细","中","粗","特粗"),true)
+        section("笔刷样式",styles,false)
+        column.addView(button("开始画","",false) {
+            paper.brush = brush
+            paper.thickness = thickness
+            choose(Tool.BRUSH)
+        }.apply {
+            background = tile(mint,18,navy)
+            isSoundEffectsEnabled = audio.sound
+        },side*3,dp(54))
+        val scroll = ScrollView(this).apply { addView(column) }
+        shade.addView(scroll,FrameLayout.LayoutParams(-2,-2,Gravity.CENTER))
+        showOptions(shade)
     }
 
     private fun notifyUser(text: String) = Toast.makeText(this,text,Toast.LENGTH_SHORT).show()
@@ -216,13 +301,28 @@ class GameActivity : ComponentActivity() {
         val generation = paper.generation
         val app = applicationContext
         saving = true
+        val saveButton = rail.getChildAt(rail.childCount-1)
+        saveButton.animate().alpha(.45f).scaleX(.88f).scaleY(.88f).setDuration(120).start()
         Thread {
             val ok = runCatching { exportDrawing(app,bitmap) }.isSuccess
             bitmap.recycle()
             runOnUiThread {
                 saving = false
+                saveButton.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(240).start()
+                if (ok && !isDestroyed && hasWindowFocus()) {
+                    val check = TextView(this).apply {
+                        text = "✓  已保存"
+                        textSize = 21f
+                        gravity = Gravity.CENTER
+                        setTextColor(navy)
+                        background = tile(mint,24)
+                    }
+                    root.addView(check,FrameLayout.LayoutParams(dp(156),dp(60),Gravity.CENTER))
+                    check.animate().translationY(-dp(46).toFloat()).alpha(0f).setStartDelay(380)
+                        .setDuration(460).withEndAction { root.removeView(check) }.start()
+                }
                 if (ok) paper.saved(generation)
-                if (!isDestroyed) notifyUser(if (ok) "已保存到相册" else "保存失败，请检查存储空间")
+                if (!ok && !isDestroyed) notifyUser("保存失败，请检查存储空间")
             }
         }.start()
     }
