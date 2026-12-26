@@ -24,4 +24,6 @@ dependencyResolutionManagement {
     }
 }
 rootProject.name = "AndroidDev"
-include(":app", ":core:game-api", ":games:balloon")
+include(":app", ":core:game-api")
+include(":games:balloon")
+// game-module-anchor

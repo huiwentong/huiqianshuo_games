@@ -1,5 +1,7 @@
 # 欢乐游戏乐园
 
+[多 Agent 与 Worktree 开发流程](docs/WORKTREE.md) · [协作规范](AGENTS.md) · [游戏模板](templates/game-template)
+
 这是一个单 APK 的 Android 游戏大厅，目前仅收录《快乐戳气球》。在大厅点游戏卡片即可进入关卡页，点“我的成就与战绩”直接打开记录。音乐和音效开关在大厅和游戏之间同步。
 
 ## 项目结构

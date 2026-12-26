@@ -1,5 +1,17 @@
+param(
+    [ValidateScript({ $_ -cmatch '\A[a-z][a-z0-9]{1,29}\z' })][string]$Id = 'balloon',
+    [switch]$Offline
+)
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\env.ps1"
+if (!(Test-Path -LiteralPath "$root\games\$Id\build.gradle.kts")) { throw "Unknown game: $Id" }
+if ($PSBoundParameters.ContainsKey('Id')) {
+    $flags = @()
+    if ($Offline) { $flags += '--offline' }
+    & "$root\gradlew.bat" -p $root ":games:${Id}:testDebugUnitTest" :app:assembleDebug @flags
+    if ($LASTEXITCODE) { throw "Module test or integration build failed: $Id" }
+    if ($Id -ne 'balloon') { return }
+}
 $compiler = Get-ChildItem "$env:GRADLE_USER_HOME\wrapper\dists\gradle-8.11.1-bin" -Recurse -Filter kotlin-compiler-embeddable-*.jar | Select-Object -First 1
 if (!$compiler) { throw 'Run build.ps1 first' }
 $lib = $compiler.DirectoryName
