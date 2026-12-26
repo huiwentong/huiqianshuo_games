@@ -9,6 +9,7 @@ object GameRegistry {
         dev.local.games.gsnake.Entry,
         dev.local.games.gmatch3.Entry,
         dev.local.games.gbrick.Entry,
+        dev.local.games.gskyfighter.Entry,
         // game-entry-anchor
     ).filter { it.enabled }
 }

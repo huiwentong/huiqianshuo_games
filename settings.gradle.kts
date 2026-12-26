@@ -29,4 +29,5 @@ include(":games:balloon")
 include(":games:snake")
 include(":games:match3")
 include(":games:brick")
+include(":games:skyfighter")
 // game-module-anchor
