@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>双人坦克大战 · 十图战术手册</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#101e2a;color:#f2faf8;font:15px/1.65 "Microsoft YaHei",sans-serif}
+main{max-width:1140px;margin:auto;padding:30px 4vw}
+header,nav,footer{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+header{justify-content:space-between;margin-bottom:20px}
+h1,h2,p{margin:0}
+h1{font-size:clamp(24px,3.2vw,36px)}
+small{letter-spacing:3px;color:#71e3c7}
+button{color:inherit;background:#203749;border:none;border-radius:9px;padding:10px 17px;font:inherit;cursor:pointer}
+button[aria-pressed=true]{background:#ffda78;color:#192631;font-weight:bold}
+section{display:grid;grid-template-columns:minmax(190px,27%) 1fr;gap:24px}
+aside{display:grid;gap:6px;align-content:start}
+aside button{display:flex;gap:18px;text-align:left;align-items:center;padding:10px 18px}
+b{font:600 14px monospace;opacity:.75}
+article{background:#203749;padding:20px;border-radius:18px;min-width:0}
+h2{font-size:22px;color:#ffda78}
+p{color:#c8dce5;margin:6px 0 12px}
+canvas{display:block;width:100%;border-radius:10px}
+footer{margin-top:14px;font-size:14px;color:#dbe9ec;gap:8px 16px}
+i{display:inline-block;width:13px;height:13px;vertical-align:middle;margin-right:5px;border-radius:3px}
+#rule{padding:12px 0;border-top:1px solid #ffffff24;margin:14px 0 0}
+@media(max-width:740px){main{padding:16px}section{display:block}aside{grid-template-columns:repeat(5,1fr);margin-bottom:14px}aside button{padding:7px 0;display:block;text-align:center;font-size:12px}aside b{display:block;font-size:11px}article{padding:12px}nav button{font-size:14px;padding:8px 12px}}
+</style>
+<main><header><div><small>双人坦克大战　/　战术手册</small><h1>十张地图，三种战局</h1></div><nav></nav></header>
+<section><aside></aside><article><h2></h2><p id="tip"></p><canvas width="1140" height="780" aria-label="地图地形与出生点"></canvas>
+<footer><span><i style="background:#58ceff"></i>1P 蓝方</span><span><i style="background:#ff9855"></i>2P 橙方</span><span>★ 基地</span><span id="cpu" style="color:#e5bbff">◆ 电脑增援</span><span><i style="background:#df8350"></i>砖墙</span><span><i style="background:#869eae"></i>钢墙</span><span><i style="background:#267eaf"></i>水域</span></footer><p id="rule"></p></article></section>
+</main>
+<script>
+const maps=["新兵营地|两翼绕过短墙，练习一人守家一人前压\n...................\n...................\n...bb.........bb...\n......b.....b......\n..#....bb.bb....#..\n....b.........b....\n...b.....#.....b...\n....b.........b....\n..#....bb.bb....#..\n......b.....b......\n...bb.........bb...\n...................\n...................","溪谷双桥|河道隔开两翼，分守上、下桥口\n...................\n...................\n....~.........~....\n.bb.~..b...b..~.bb.\n.......#...#.......\n....~.........~....\n....~..b.#.b..~....\n....~.........~....\n.......#...#.......\n.bb.~..b...b..~.bb.\n....~.........~....\n...................\n...................","砖窑小镇|连续射穿砖墙打开侧路，留意新出现的射线\n...................\n...................\n..bbbb.......bbbb..\n.....b.bb.bb.b.....\n.bb..b.......b..bb.\n..b....bb.bb....b..\n....bb...#...bb....\n..b....bb.bb....b..\n.bb..b.......b..bb.\n.....b.bb.bb.b.....\n..bbbb.......bbbb..\n...................\n...................","风车岗哨|利用四组钢墙转角交替掩护\n...................\n...................\n...#...........#...\n...##..b...b..##...\n........#.#........\n.b...b..###..b...b.\n...#.....#.....#...\n.b...b..###..b...b.\n........#.#........\n...##..b...b..##...\n...#...........#...\n...................\n...................","蓝湾船坞|水面能过炮弹，隔水封锁比追车更有效\n...................\n...................\n.~~~...b...b...~~~.\n...~..~~~.~~~..~...\n...~...........~...\n......#.....#......\n...b..~..#..~..b...\n......#.....#......\n...~...........~...\n...~..~~~.~~~..~...\n.~~~...b...b...~~~.\n...................\n...................","峡谷车站|穿过平行钢轨墙，控制中央换道口\n...................\n...................\n...#..#.....#..#...\n...#..#.....#..#...\n...b...........b...\n.b....#bb.bb#....b.\n...#.....#.....#...\n.b....#bb.bb#....b.\n...b...........b...\n...#..#.....#..#...\n...#..#.....#..#...\n...................\n...................","蜂巢堡垒|从交错掩体间开路，掩护队友突破内圈\n...................\n...................\n..bb...##.##...bb..\n..b..#.......#..b..\n....bb..b.b..bb....\n.##.....b.b.....##.\n....#....#....#....\n.##.....b.b.....##.\n....bb..b.b..bb....\n..b..#.......#..b..\n..bb...##.##...bb..\n...................\n...................","潮汐湿地|沿岸换线，避免两车被水道分开\n...................\n...................\n..~~...~...~...~~..\n.....#.~~.~~.#.....\n..~..b.......b..~..\n..~....#...#....~..\n....~~...#...~~....\n..~....#...#....~..\n..~..b.......b..~..\n.....#.~~.~~.#.....\n..~~...~...~...~~..\n...................\n...................","熔炉要塞|先清快车，再从两个方向夹击重甲\n...................\n...................\n...##..b...b..##...\n.b....#b...b#....b.\n...bb.........bb...\n..#...##b.b##...#..\n....b....#....b....\n..#...##b.b##...#..\n...bb.........bb...\n.b....#b...b#....b.\n...##..b...b..##...\n...................\n...................","极光核心|轮流回防，集中火力迎击最后一波指挥车\n...................\n...................\n..#..b.~...~.b..#..\n..b..#.~...~.#..b..\n....b...#.#...b....\n.~.#..bb...bb..#.~.\n...b..#..#..#..b...\n.~.#..bb...bb..#.~.\n....b...#.#...b....\n..b..#.~...~.#..b..\n..#..b.~...~.b..#..\n...................\n..................."].map(s=>s.split('\n'))
+let mode=0,index=0
+const q=s=>document.querySelector(s),ctx=q('canvas').getContext('2d')
+function group(parent,options,fn){
+ options.forEach((t,i)=>{let el=document.createElement('button');el.innerHTML=t;el.onclick=()=>{fn(i);paint()};q(parent).append(el)})
+}
+group('nav',['合作闯关','双人对战','大乱斗'],i=>mode=i)
+group('aside',maps.map(([s],i)=>'<b>'+String(i+1).padStart(2,'0')+'</b>'+s.split('|')[0]),i=>index=i)
+function box(x,y,w,h,color,r=4){
+ ctx.fillStyle=color;ctx.beginPath();ctx.roundRect(x,y,w,h,r);ctx.fill()
+}
+function paint(){
+ for(const [sel,val] of [['nav',mode],['aside',index]]) Array.from(q(sel).children).forEach((b,i)=>b.setAttribute('aria-pressed',i===val))
+ const [meta,...rows]=maps[index], [name,tip]=meta.split('|')
+ q('h2').textContent=(mode?'地图 ':'第 ')+(index+1)+(mode?'':' 关')+'　'+name
+ q('#tip').textContent=tip
+ q('#cpu').hidden=mode===1
+ q('#rule').textContent=['共守南方基地，耐久 10 点。敌军从北侧分三波进攻，每波 '+(2+Math.floor(index/3))+' 辆。'+(index===9?'末波有指挥车。':''),'仅两名玩家。左右基地各 8 点耐久，先攻破对方基地获胜。','每 8 秒从上下两端各增援一辆紫色坦克，最多 6 辆。两方基地都可能遭到袭击。'][mode]
+ rows.forEach((s,j)=>[...s].forEach((v,i)=>{
+ const x=i*60,y=j*60
+ box(x,y,60,60,(i+j)%2?'#335b51':'#375f55',0)
+ if(v==='#'){box(x,y,59,59,'#172e38');box(x+2,y+2,55,49,'#a0b5be');box(x+10,y+10,39,33,'#627d90')}
+ if(v==='b'){box(x,y,59,59,'#8f4834');box(x+3,y+3,52,22,'#efa06e');for(let k=0;k<2;k++)box(x+3+k*28,y+30,24,23,'#df8350')}
+ if(v==='~'){box(x,y,60,60,'#267eaf',0);box(x+7,y+12,30,5,'#58bade');box(x+24,y+36,26,5,'#58bade')}
+ }))
+ const blue='#58ceff',orange='#ff9855',purple='#e5bbff'
+ function mark(x,y,text,color){
+ box(x*60+2,y*60+2,56,56,'#142537',13)
+ ctx.fillStyle=color;ctx.font='bold 36px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(text,x*60+30,y*60+32)
+ }
+ if(!mode){mark(9,11,'★',blue);mark(6,11,'1',blue);mark(12,11,'2',orange);for(let x of [2,9,16])mark(x,1,'◆',purple)}
+ else{mark(1,6,'★',blue);mark(17,6,'★',orange);mark(2,6,'1',blue);mark(16,6,'2',orange);if(mode===2)for(let y of [1,11])mark(9,y,'◆',purple)}
+}
+paint()
+</script></html>
