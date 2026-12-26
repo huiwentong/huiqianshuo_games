@@ -11,33 +11,33 @@ class FlightTest {
         val f = game()
         f.steer(180f,0f)
         repeat(21) { f.step() }
-        check(f.speed == 175f)
+        check(f.speed == 315f)
         repeat(20) { f.step() }
-        check(f.speed < 200f)
+        check(f.speed < 360f)
         f.step()
-        check(f.speed == 200f)
+        check(f.speed == 360f)
         val y = f.plane.y
         f.step()
-        check(abs(f.plane.y - (y-200f/60)) < .001f)
+        check(abs(f.plane.y - (y-360f/60)) < .001f)
         f.release()
         f.step()
-        check(f.speed == 0f && abs(f.plane.y - (y-200f/60)) < .001f)
+        check(f.speed == 0f && abs(f.plane.y - (y-360f/60)) < .001f)
     }
 
     @Test fun engineUpgradeAndContinuousDrag() {
         val f = game()
         f.pilot.balance = 1
         repeat(2) { f.pilot.buy(Upgrade.ENGINE) }
-        check(f.pilot.balance == 0 && f.pilot.maxSpeed == 210)
+        check(f.pilot.balance == 0 && f.pilot.maxSpeed == 370)
         f.steer(180f,0f)
         repeat(42) { f.step() }
-        check(f.speed == 210f)
+        check(f.speed == 370f)
         f.steer(180f,f.plane.y-1)
         repeat(3) { f.step() }
         val y = f.plane.y
         f.steer(180f,0f)
         f.step()
-        check(f.plane.y == y-3.5f)
+        check(abs(f.plane.y - (y-370f/60)) < .001f)
         f.steer(f.plane.x,f.plane.y)
         repeat(5) { f.step() }
         check(f.speed == 0f)

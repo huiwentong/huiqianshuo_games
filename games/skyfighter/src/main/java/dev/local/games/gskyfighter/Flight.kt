@@ -26,7 +26,7 @@ internal enum class Upgrade(val label: String) { ARMOR("装甲"), POWER("火力"
 
 internal data class Pilot(var balance: Int = 0, var armor: Int = 0, var power: Int = 0,
                           var record: Int = 0, var stage: Int = 0, var engine: Int = 0) {
-    val maxSpeed get() = 200 + 10 * engine
+    val maxSpeed get() = 360 + 10 * engine
     val maxHp get() = 500 + armor * 20
     val factor get() = 1f + power * .02f
     fun buy(part: Upgrade) {
