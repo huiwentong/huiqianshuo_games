@@ -6,13 +6,13 @@ import dev.local.gameapi.GameEntry
 import dev.local.gameapi.GameInfo
 
 object Entry : GameEntry {
-    override val enabled = false
+    override val enabled = true
     override val info = GameInfo(
         id = "brick",
         name = "打砖块",
         icon = R.drawable.brick_icon,
         backdrop = R.drawable.brick_backdrop,
-        tagline = "开发预览"
+        tagline = "弹射闯过二十关"
     )
 
     override fun createIntent(context: Context) = Intent(context, GameActivity::class.java)
