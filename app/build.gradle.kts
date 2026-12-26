@@ -29,6 +29,7 @@ dependencies {
     implementation(project(":games:skyfighter"))
     implementation(project(":games:smartdraw"))
     implementation(project(":games:babypuzzle"))
+    implementation(project(":games:tank"))
     // game-dependency-anchor
     implementation("androidx.activity:activity-compose:1.10.1")
     implementation("androidx.compose.foundation:foundation:1.7.8")

@@ -31,4 +31,5 @@ include(":games:brick")
 include(":games:skyfighter")
 include(":games:smartdraw")
 include(":games:babypuzzle")
+include(":games:tank")
 // game-module-anchor
