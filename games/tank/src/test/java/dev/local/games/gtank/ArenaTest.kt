@@ -74,6 +74,37 @@ class ArenaTest {
         assertEquals(-1,c.owners[0])
     }
 
+    @Test fun touchOverridesKeyboardUntilReleaseAndPauseClearsBoth() {
+        val b = arena()
+        val c = Controls()
+        c.key(0, 1, true)
+        c.key(1, -1, true)
+        c.key(0, W, true)
+        assertArrayEquals(intArrayOf(W,-1), c.update(b.tanks))
+        c.key(0, W, false)
+        c.press(b.tanks, 7, 2.5f, 6.5f)
+        c.drag(7, 2.5f, 4.5f)
+        assertArrayEquals(intArrayOf(-W,-1), c.update(b.tanks))
+        c.lift(7)
+        assertArrayEquals(intArrayOf(1,-1), c.update(b.tanks))
+        c.press(b.tanks, 9, 16.5f, 6.5f)
+        c.clear()
+        assertArrayEquals(idle, c.update(b.tanks))
+        assertArrayEquals(intArrayOf(-1,-1), c.owners)
+    }
+
+    @Test fun impactBurstsExpireAfterSixTicks() {
+        val b = arena()
+        repeat(4) { b.shots.add(Shot(1,116,1)) }
+        b.tick(idle)
+        assertTrue(b.bursts.any { it.pos == 116 && it.large })
+        assertTrue(b.bursts.any { it.pos == 129 && !it.large })
+        repeat(5) { b.tick(idle) }
+        assertTrue(b.bursts.isNotEmpty())
+        b.tick(idle)
+        assertTrue(b.bursts.isEmpty())
+    }
+
     @Test fun parkedTanksKeepFiringAndBrickBreaks() {
         val b=arena()
         b.tick(idle)

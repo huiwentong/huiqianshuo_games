@@ -31,6 +31,12 @@ internal fun neighbor(p: Int, d: Int): Int {
 internal class Controls {
     val owners = intArrayOf(-1, -1)
     val moves = IntArray(2)
+    private val held = Array(2) { linkedSetOf<Int>() }
+
+    fun key(player: Int, direction: Int, down: Boolean) {
+        if (down) held[player].add(direction) else held[player].remove(direction)
+    }
+
     private val targetX = FloatArray(2)
     private val targetY = FloatArray(2)
     private val offsetX = FloatArray(2)
@@ -66,9 +72,16 @@ internal class Controls {
     // Recompute each tick even if Android sends no new MOVE events.
     fun update(tanks: List<Tank>): IntArray {
         for (i in 0..1) {
-            if (owners[i] < 0) continue
             val t = tanks[i]
-            if (t.hp == 0) { lift(owners[i]); continue }
+            if (t.hp == 0) {
+                if (owners[i] >= 0) lift(owners[i])
+                moves[i] = 0
+                continue
+            }
+            if (owners[i] < 0) {
+                moves[i] = held[i].lastOrNull() ?: 0
+                continue
+            }
             val x = targetX[i] - (t.pos % W + .5f)
             val y = targetY[i] - (t.pos / W + .5f)
             moves[i] = when {
@@ -84,7 +97,11 @@ internal class Controls {
         val i = owners.indexOf(pointer)
         if (i >= 0) { owners[i] = -1; moves[i] = 0 }
     }
-    fun clear() { owners.fill(-1); moves.fill(0) }
+    fun clear() {
+        owners.fill(-1)
+        moves.fill(0)
+        held.forEach { it.clear() }
+    }
 }
 
 internal enum class Kind(val armor: Int, val step: Int, val reload: Int) {
@@ -100,6 +117,7 @@ internal class Tank(val team: Int, val home: Int, var dir: Int, val kind: Kind =
     var wait = 0
 }
 internal class Base(val team: Int, val pos: Int, var hp: Int)
+internal data class Burst(val pos: Int, val start: Int, val large: Boolean)
 internal data class Shot(val team: Int, var pos: Int, val dir: Int)
 
 // One tick is 50 ms. A stopped tank keeps its last heading.
@@ -111,6 +129,7 @@ internal class Arena(val mode: Mode, val level: Int, field: Field) {
     val tanks = if (team) mutableListOf(Tank(0, 11*W+6, -W), Tank(0, 11*W+12, -W))
         else mutableListOf(Tank(0, 6*W+2, 1), Tank(1, 6*W+16, -1))
     val shots = mutableListOf<Shot>()
+    val bursts = mutableListOf<Burst>()
     var ticks = 0
     var wave = 0
     var waveDelay = 0
@@ -183,15 +202,20 @@ internal class Arena(val mode: Mode, val level: Int, field: Field) {
         return 0
     }
 
+    private fun recordHit(pos: Int, large: Boolean = false) {
+        hits++
+        bursts.add(Burst(pos, ticks, large))
+    }
+
     private fun impact(s: Shot): Boolean {
         if (s.pos < 0 || tiles[s.pos] == '#') return true
-        if (tiles[s.pos] == 'b') { tiles[s.pos] = '.'; hits++; return true }
+        if (tiles[s.pos] == 'b') { tiles[s.pos] = '.'; recordHit(s.pos); return true }
         bases.firstOrNull { it.pos == s.pos && it.team != s.team }?.let {
-            it.hp = (it.hp-1).coerceAtLeast(0); hits++; return true
+            it.hp = (it.hp-1).coerceAtLeast(0); recordHit(s.pos, it.hp == 0); return true
         }
         val t = tanks.firstOrNull { it.hp > 0 && it.team != s.team && it.pos == s.pos } ?: return false
         if (t.shield == 0) {
-            hits++
+            recordHit(s.pos, t.hp == 1)
             if (--t.hp == 0) {
                 destroyed++
                 if (t.team == 2) kills++ else t.recovery = 60
@@ -203,6 +227,7 @@ internal class Arena(val mode: Mode, val level: Int, field: Field) {
     fun tick(input: IntArray) {
         if (result != null) return
         ticks++
+        bursts.removeAll { ticks - it.start >= 6 }
         spawn()
         tanks.forEachIndexed { i, t ->
             if (t.hp == 0) {

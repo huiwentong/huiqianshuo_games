@@ -3,6 +3,7 @@ package dev.local.games.gtank
 import android.graphics.*
 import android.os.Bundle
 import android.os.SystemClock
+import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import androidx.activity.ComponentActivity
@@ -18,6 +19,9 @@ class GameActivity : ComponentActivity() {
         setContentView(game)
         onBackPressedDispatcher.addCallback(this) { game.back() }
     }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean =
+        game.handleKey(event) || super.dispatchKeyEvent(event)
 
     override fun onDestroy() {
         game.release()
@@ -65,7 +69,35 @@ private class Battlefield(private val host: GameActivity) : View(host) {
     private var dy = 0f
     private var safe = Rect()
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER }
-    private val navy = 0xff50883e.toInt()
+    private val lawn = Paint()
+    private val keyCodes = listOf(
+        KeyEvent.KEYCODE_W, KeyEvent.KEYCODE_D, KeyEvent.KEYCODE_S, KeyEvent.KEYCODE_A,
+        KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_RIGHT,
+        KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_LEFT
+    )
+
+    fun handleKey(event: KeyEvent): Boolean {
+        if (page != Page.PLAY && page != Page.PAUSE) return false
+        val down = event.action == KeyEvent.ACTION_DOWN
+        if (event.keyCode == KeyEvent.KEYCODE_SPACE) {
+            if (down && event.repeatCount == 0) back()
+            return true
+        }
+        val index = keyCodes.indexOf(event.keyCode)
+        if (index < 0) return false
+        if (page == Page.PLAY && event.repeatCount == 0) {
+            controls.key(index / 4, directions[index % 4], down)
+        }
+        return true
+    }
+
+    override fun onSizeChanged(w: Int,h: Int,oldw: Int,oldh: Int) {
+        super.onSizeChanged(w,h,oldw,oldh)
+        if (w > 0 && h > 0) lawn.shader = RadialGradient(
+            w * .5f, 0f, h * 1.3f, 0xff91ce5c.toInt(), 0xff418737.toInt(), Shader.TileMode.CLAMP
+        )
+    }
+
     private val panel = 0xffaa6638.toInt()
     private val gold = 0xffffd154.toInt()
     private val pale = 0xfffff5dc.toInt()
@@ -164,7 +196,7 @@ private class Battlefield(private val host: GameActivity) : View(host) {
 
     override fun onDraw(c: Canvas) {
         super.onDraw(c)
-        c.drawColor(navy)
+        c.drawPaint(lawn)
         val sw = width-safe.left-safe.right
         val sh = height-safe.top-safe.bottom
         if (sw <= 0 || sh <= 0) return
@@ -244,7 +276,7 @@ private class Battlefield(private val host: GameActivity) : View(host) {
     }
 
     private fun Canvas.terrain(tiles: CharArray) {
-        box(-.18f,-.18f,19.36f,13.36f,0xffbc5138.toInt(),.21f)
+        box(-.18f,-.18f,19.36f,13.36f,0xffff7f50.toInt(),.21f)
         box(0f,0f,19f,13f,grass,.08f)
         for (p in tiles.indices) {
             val x=(p%W).toFloat()
@@ -283,7 +315,8 @@ private class Battlefield(private val host: GameActivity) : View(host) {
             Mode.CHAOS -> "紫军增援 ${8-b.ticks/20%8} 秒    击毁 ${b.kills}"
             Mode.DUEL -> "摧毁敌方基地"
         }
-        label("${b.level+1}  ${f.name}    ·    $status",400f,20f,16f,pale)
+        box(168f,4f,464f,32f,cream,14f)
+        label("${b.level+1}  ${f.name}    ·    $status",400f,20f,16f,ink)
         save()
         translate(boardLeft,topEdge)
         scale(cell,cell)
@@ -294,7 +327,7 @@ private class Battlefield(private val host: GameActivity) : View(host) {
             val x=t.pos%W+.5f
             val y=t.pos/W+.5f
             val col=colors[min(i,2)]
-            if (t.shield>0 || (i<2 && controls.owners[i]>=0)) {
+            if (t.shield>0 || (i<2 && (countdown>0 || controls.owners[i]>=0))) {
                 paint.color=if (t.shield>0) Color.WHITE else col
                 paint.style=Paint.Style.STROKE
                 paint.strokeWidth=.095f
@@ -320,6 +353,18 @@ private class Battlefield(private val host: GameActivity) : View(host) {
             paint.color=Color.WHITE
             drawCircle(x,y,.10f,paint)
         }
+        b.bursts.forEach { burst ->
+            val age = b.ticks - burst.start
+            val radius = (age + 1) * if (burst.large) .16f else .10f
+            val x = burst.pos % W + .5f
+            val y = burst.pos / W + .5f
+            for (i in 0..7) {
+                val angle = i * Math.PI / 4
+                paint.color = if (i % 2 == 0) 0xffff822e.toInt() else 0xfffff9ba.toInt()
+                drawCircle(x + radius * kotlin.math.cos(angle).toFloat(),
+                    y + radius * kotlin.math.sin(angle).toFloat(), (6-age)*.025f, paint)
+            }
+        }
         restore()
         if (page==Page.PLAY) button(692f,8f,96f,"暂停") { show(Page.PAUSE) }
         for (i in 0..1) {
@@ -327,14 +372,14 @@ private class Battlefield(private val host: GameActivity) : View(host) {
             val t=b.tanks[i]
             box(x-55,84f,110f,216f,ink,22f)
             box(x-55,79f,110f,216f,cream,22f)
-            label("${i+1}P",x,110f,24f,colors[i])
-            label(if (t.hp>0) "装甲 ${t.hp}/4" else "复活 ${(t.recovery+19)/20}s",x,147f,16f,ink)
+            label(if (i==0) "蓝方 1P" else "橙方 2P",x,105f,19f,colors[i])
+            vehicle(x,163f,-W,i,54f)
+            label(if (t.hp>0) "装甲 ${t.hp}/4" else "复活 ${(t.recovery+19)/20}s",x,217f,16f,ink)
             for (j in 0..3) {
                 paint.color=if (j<t.hp) colors[i] else 0xffccb99a.toInt()
-                drawCircle(x-30+20*j,173f,8f,paint)
+                drawCircle(x-30+20*j,240f,8f,paint)
             }
             val base=b.bases[if (b.team) 0 else i]
-            sprite(5+base.team,x,222f,54f)
             label("基地 ${base.hp}/${if (b.team) 10 else 8}",x,268f,15f,ink)
             sprite(7,x,361f,52f)
         }
