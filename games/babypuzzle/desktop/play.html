@@ -1,0 +1,199 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>宝宝拼图 · 绘本乐园</title>
+<style>
+*{box-sizing:border-box;user-select:none}
+body{margin:0;background:radial-gradient(#eae4ce 1px,transparent 1.5px) 0 0/22px 22px,#fff9e9;color:#254e47;font:bold clamp(14px,2.2vh,18px) "Microsoft YaHei",sans-serif;display:grid;place-items:center;min-height:100dvh}
+main{width:min(94vw,98vh,880px);padding:12px 0}
+header,footer,nav,.bar{display:flex;align-items:center;justify-content:space-between;gap:6px}
+h1{font-size:clamp(21px,4vh,34px);margin:0;letter-spacing:2px}
+button{font:inherit;color:inherit;border:0;cursor:pointer;background:white;border-radius:24px;padding:9px 16px;box-shadow:0 3px #ded9c6;touch-action:manipulation}
+.active,#next{background:#207e68;color:white;box-shadow:0 3px #155445}
+button:active{transform:translateY(2px)}
+.bar{margin:15px 0 10px;font-size:.88em}
+#title{font-size:1.15em}
+section{display:grid;grid-template-columns:1fr 24%;gap:2.5%;margin-bottom:17px}
+section.hard{grid-template-columns:1fr 31%}
+#board,#tray,dialog{background:white;box-shadow:0 5px 0 #eadfc6,0 12px 28px #714c221a;border-radius:22px;border:7px solid white}
+#board{position:relative;display:grid;aspect-ratio:1;overflow:hidden;grid-template-columns:repeat(var(--n),1fr);background:#f6f2df}
+#tray{display:grid;grid-template-rows:repeat(4,1fr);gap:7px;justify-items:center;background:#f3e9d0}
+.hard #tray{grid-template-columns:1fr 1fr;grid-template-rows:repeat(5,1fr)}
+.slot,.piece,#hintPic,.thumb{background-image:var(--pic);background-size:calc(2 * var(--scale,100%)) var(--scale,100%);background-position:var(--crop) center;background-repeat:no-repeat;background-color:white}
+.slot,.piece{padding:0;border-radius:0;box-shadow:none;background-position:var(--pos);touch-action:none}
+.slot:not(.set){opacity:.40;outline:1px dashed #376151;outline-offset:-1px}
+.slot.over{opacity:.65;outline:5px solid #16816c;outline-offset:-5px}
+.slot.set{cursor:default;animation:snap .22s}
+@keyframes snap{from{filter:brightness(1.6)}}
+.piece{height:100%;aspect-ratio:1;max-width:100%;border-radius:12px;cursor:grab;box-shadow:0 3px 5px #51391529}
+.picked{outline:4px solid #ffa529;outline-offset:-3px}
+#ghost{position:fixed;pointer-events:none;opacity:.91;transform:translate(-50%,-50%);box-shadow:0 8px 24px #174c4c44;z-index:5}
+#hintPic{position:absolute;inset:0}
+#msg{text-align:center;margin:12px 0 0;color:#267864;min-height:1.6em}
+#credit{display:block;margin:4px auto 0;padding:4px;background:none;box-shadow:none;color:#647872;font:normal 12px sans-serif}
+dialog{width:min(94vw,79vh,820px);max-height:90vh;padding:12px;color:inherit}
+dialog::backdrop{background:#123a3a88}
+#gallery{display:grid;grid-template-columns:repeat(5,1fr);gap:12px;margin:18px 0 5px}
+#gallery button{padding:0 0 6px;border-radius:12px;overflow:hidden;font-size:14px}
+.thumb{display:block;aspect-ratio:1;margin-bottom:4px}
+#source{font:16px/1.8 sans-serif;user-select:text}
+@media(max-width:600px){button{padding:8px 10px}#gallery{grid-template-columns:repeat(3,1fr)}#board,#tray{border-width:4px;border-radius:14px}#tray{gap:4px}.piece{border-radius:6px}}
+#music{padding:6px 12px;font-size:.93em}
+#music[aria-pressed=true]{color:#176950;background:#ddf4e4}
+@media(max-width:440px){.bar{flex-wrap:wrap}#title{font-size:1em}#music{padding:6px 8px}}
+</style>
+<main>
+<header><h1>宝宝拼图</h1><button id="choose">绘本画册</button><nav><button id="four">4 块</button><button id="nine">9 块</button></nav></header>
+<div class="bar"><span id="title"></span><button id="music" aria-pressed="true">♪ 音乐开</button><span id="count"></span></div>
+<section><div id="board"></div><div id="tray" aria-label="待拼图块"></div></section>
+<footer><button id="hint">看原图</button><button id="again">重新拼</button><button id="prev">上一幅</button><button id="next">下一幅 ›</button></footer>
+<div id="msg" aria-live="polite"></div>
+<button id="credit">绘本来源与署名 · Book Dash</button>
+</main>
+<dialog><header><strong id="caption"></strong><button id="close">关闭 ×</button></header><div id="gallery"></div><p id="source"></p></dialog>
+<audio id="bgm" src="meadow.mp3" loop preload="auto"></audio>
+<script src="books.js"></script>
+<script>
+const $=id=>document.getElementById(id),board=$('board'),tray=$('tray'),dialog=document.querySelector('dialog')
+const music=$('music'), bgm=$('bgm')
+const musicKey='babypuzzle.music'
+let enabled=true, interacted=false
+try{enabled=localStorage.getItem(musicKey)!=='off'}catch{}
+bgm.volume=0.32
+function syncMusic(){
+ music.textContent=enabled?'♪ 音乐开':'♪ 音乐关'
+ music.setAttribute('aria-pressed',String(enabled))
+ if(!enabled||!interacted||document.hidden){bgm.pause();return}
+ if(bgm.paused)bgm.play().catch(error=>{
+  if(error.name==='NotAllowedError')interacted=false
+  else if(error.name!=='AbortError')music.textContent='音乐不可用'
+ })
+}
+music.onclick=()=>{
+ interacted=true
+ enabled=!enabled
+ try{localStorage.setItem(musicKey,enabled?'on':'off')}catch{}
+ syncMusic()
+}
+function unlockMusic(e){
+ if(interacted||music.contains(e.target))return
+ interacted=true
+ syncMusic()
+}
+document.addEventListener('pointerdown',unlockMusic,true)
+document.addEventListener('pointerup',unlockMusic,true)
+document.addEventListener('keydown',unlockMusic,true)
+document.addEventListener('visibilitychange',syncMusic)
+window.addEventListener('pagehide',()=>bgm.pause())
+window.addEventListener('pageshow',syncMusic)
+syncMusic()
+let book=0,n=2,selected=null,drag=null,placed=0
+const picture=i=>'url("art/'+books[i].file+'")'
+const say=text=>$('msg').textContent=text
+function select(piece){
+ selected?.classList.remove('picked')
+ selected=piece
+ piece?.classList.add('picked')
+}
+function cancel(){
+ drag?.ghost?.remove()
+ drag=null
+ board.querySelector('.over')?.classList.remove('over')
+}
+function start(i=book,size=n){
+ cancel();select(null);placed=0
+ book=(i+books.length)%books.length;n=size
+ const area=document.querySelector('section')
+ area.classList.toggle('hard',n===3)
+ area.style.setProperty('--pic',picture(book))
+ area.style.setProperty('--n',n);area.style.setProperty('--crop',books[book].x*100+'%')
+ area.style.setProperty('--scale',n*100+'%')
+ $('four').classList.toggle('active',n===2)
+ $('nine').classList.toggle('active',n===3)
+ $('title').textContent=(book+1)+' / '+books.length+'　'+books[book].title
+ $('hint').textContent='看原图'
+ board.replaceChildren();tray.replaceChildren()
+ const order=Array.from({length:n*n},(_,k)=>k)
+ for(let k=order.length-1;k>0;k--){
+  const j=Math.floor(Math.random()*(k+1));[order[k],order[j]]=[order[j],order[k]]
+ }
+ function tile(parent,kind,k){
+  const el=document.createElement('button')
+  el.className=kind;el.dataset.id=k
+  el.setAttribute('aria-label',(kind==='piece'?'图块':'位置')+(k+1))
+  el.style.setProperty('--pos',(k%n+books[book].x*n)*100/(2*n-1)+'% '+Math.floor(k/n)*100/(n-1)+'%')
+  parent.append(el);return el
+ }
+ order.forEach((id,k)=>{
+  const slot=tile(board,'slot',k)
+  slot.onclick=()=>{if(selected)place(slot)}
+  const piece=tile(tray,'piece',id)
+  piece.style.gridArea=(Math.floor(k/(n-1))+1)+' / '+(k%(n-1)+1)
+  piece.onpointerdown=e=>begin(e,piece)
+  piece.onclick=e=>{if(!e.detail)select(piece)}
+ })
+ const hint=document.createElement('div')
+ hint.id='hintPic';hint.hidden=true;hint.style.setProperty('--scale','100%');board.append(hint)
+ update();say('把右边的图块拖到左边，也可以先点图块，再点位置')
+}
+function update(){$('count').textContent=placed+' / '+n*n+' 块归位'}
+function place(slot){
+ if(!slot||slot.disabled||slot.dataset.id!==selected.dataset.id){say('再试试别的位置吧！');return}
+ slot.classList.add('set');slot.disabled=true
+ selected.remove();select(null);placed++;update()
+ say(placed===n*n?'拼好啦！点「下一幅」继续玩吧！':'拼对啦！')
+}
+function begin(e,piece){
+ if(drag||e.button!==0)return
+ if(!$('hintPic').hidden)$('hint').click()
+ select(piece);piece.setPointerCapture(e.pointerId)
+ drag={id:e.pointerId,x:e.clientX,y:e.clientY}
+ say('放到左边相同的图案上')
+}
+const target=e=>document.elementFromPoint(e.clientX,e.clientY)?.closest('.slot')
+tray.onpointermove=e=>{
+ if(drag?.id!==e.pointerId)return
+ if(!drag.ghost&&Math.hypot(e.clientX-drag.x,e.clientY-drag.y)>5){
+  const g=drag.ghost=selected.cloneNode()
+  g.id='ghost';g.style.width=g.style.height=board.firstChild.getBoundingClientRect().width+'px'
+  document.querySelector('section').append(g)
+ }
+ if(!drag.ghost)return
+ drag.ghost.style.left=e.clientX+'px';drag.ghost.style.top=e.clientY+'px'
+ board.querySelector('.over')?.classList.remove('over')
+ target(e)?.classList.add('over')
+}
+tray.onpointerup=e=>{
+ if(drag?.id!==e.pointerId)return
+ const slot=target(e);cancel();if(slot)place(slot)
+}
+tray.onlostpointercapture=e=>{if(drag?.id===e.pointerId)cancel()}
+$('hint').onclick=()=>{
+ const pic=$('hintPic');pic.hidden=!pic.hidden
+ $('hint').textContent=pic.hidden?'看原图':'继续拼'
+}
+$('again').onclick=()=>start()
+$('four').onclick=()=>start(book,2);$('nine').onclick=()=>start(book,3)
+$('prev').onclick=()=>start(book-1);$('next').onclick=()=>start(book+1)
+$('close').onclick=()=>dialog.close()
+books.forEach((b,i)=>{
+ const btn=document.createElement('button'),img=document.createElement('span')
+ img.className='thumb';img.style.setProperty('--crop',b.x*100+'%');img.style.setProperty('--pic',picture(i))
+ btn.append(img,b.title);btn.onclick=()=>{dialog.close();start(i)}
+ $('gallery').append(btn)
+})
+function openPanel(list){
+ $('caption').textContent=list?'绘本画册':'绘本来源与署名'
+ $('gallery').hidden=!list;$('source').hidden=list
+ dialog.showModal()
+}
+$('choose').onclick=()=>openPanel(true)
+$('credit').onclick=()=>{
+ const b=books[book]
+ $('source').textContent=b.name+' · Book Dash ｜ 插画 '+b.art+' ｜ 作者 '+b.author+'。拼图截取原绘本部分画面，采用 CC BY 4.0 许可。'
+ for(const [label,url] of [['原书',b.url],['原图',b.original],['许可','https://creativecommons.org/licenses/by/4.0/']]){
+  const a=document.createElement('a');a.href=url;a.textContent=label;a.target='_blank';a.rel='noopener';$('source').append('　',a)
+ }
+ openPanel(false)
+}
+start()
+</script></html>
