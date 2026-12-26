@@ -1,0 +1,184 @@
+package dev.local.games.gskyfighter
+
+import kotlin.math.*
+import kotlin.random.Random
+import org.junit.Test
+
+class FlightTest {
+    private fun game(level: Int = 1, seed: Int = 8) = Flight(Pilot(),640f,level,rng=Random(seed))
+
+    @Test fun accelerationAndRelease() {
+        val f = game()
+        f.steer(180f,0f)
+        repeat(30) { f.step() }
+        check(f.speed == 180f)
+        repeat(30) { f.step() }
+        check(f.speed == 360f)
+        val y = f.plane.y
+        f.step()
+        check(f.plane.y == y-6)
+        f.release()
+        f.step()
+        check(f.plane.y == y-6)
+    }
+
+    @Test fun gesturesWithinWindow() {
+        fun swipe(dt: Long, vertical: Boolean): Trick? {
+            val g = Gesture()
+            return (0..4).map {
+                val v = (it%2)*26f
+                if (vertical) g.add(it*dt,0f,v) else g.add(it*dt,v,0f)
+            }.last()
+        }
+        check(swipe(75,false) == Trick.DODGE)
+        check(swipe(75,true) == Trick.BLINK)
+        check(swipe(76,false) == null)
+        val g = Gesture()
+        check((0..16).map {
+            val a = it*PI.toFloat()/8
+            g.add(it*16L,30*cos(a),30*sin(a))
+        }.contains(Trick.PARRY))
+    }
+
+    @Test fun shotCadenceAndGrowthCap() {
+        val f = game()
+        repeat(60) { f.step() }
+        check(f.shots.count { it.friendly && it.damage == 10f } == 3)
+        repeat(5) { f.collect(Pack.WIDE); f.collect(Pack.POWER) }
+        check(f.columns == 4 && abs(f.damage*3*f.columns-100) < .001f)
+        f.immune = 700
+        repeat(600) { f.step() }
+        check(f.columns == 1 && f.damage == 10f)
+    }
+
+    @Test fun latestPackAndSingleUse() {
+        val f = game()
+        f.collect(Pack.WIDE)
+        f.collect(Pack.BEAM)
+        check(f.laser && f.columns==2)
+        f.ultimate()
+        check(f.immune == 300 && f.skill == null)
+        f.step()
+        f.ultimate()
+        check(f.immune == 299)
+        f.collect(Pack.WIDE)
+        f.ultimate()
+        check(f.shots.count { it.damage==50f }==48)
+    }
+
+    @Test fun reflectAndBlink() {
+        val f = game()
+        val s = Shot(f.plane.x-2,f.plane.y-3,2f,3f,11f,false)
+        f.shots.add(s)
+        f.trick(Trick.PARRY)
+        f.step()
+        check(s.friendly && s.dx == -2f && s.dy == -3f && f.hp==500f)
+        val rock = Enemy(Kind.ROCK,f.plane.x,f.plane.y)
+        f.enemies.add(rock)
+        f.trick(Trick.BLINK)
+        check(rock.distance(f.plane.x,f.plane.y)>78)
+    }
+
+    @Test fun rockIgnoresParryButNotDodge() {
+        val f = game()
+        f.enemies.add(Enemy(Kind.ROCK,f.plane.x,f.plane.y))
+        f.trick(Trick.PARRY)
+        f.trick(Trick.DODGE)
+        repeat(60) { f.step() }
+        check(f.hp==500f && f.immune==0)
+        f.enemies.add(Enemy(Kind.ROCK,f.plane.x,f.plane.y))
+        f.trick(Trick.PARRY)
+        f.step()
+        check(f.done && !f.won)
+    }
+
+    @Test fun allThreeBossesAndRefill() {
+        val seen = mutableSetOf<Kind>()
+        for (i in 1..30) {
+            val f = game(4,i)
+            val b = checkNotNull(f.boss)
+            if (!seen.add(b.kind)) continue
+            val carrier = b.kind == Kind.CARRIER
+            check(f.enemies.size == if(carrier) 6 else 4)
+            f.collect(Pack.POWER)
+            f.ultimate()
+            f.immune = 1000
+            repeat(if(carrier) 59 else 179) { f.step() }
+            check(f.enemies.single() === b)
+            check(f.shots.none { !it.friendly } == carrier)
+            f.step()
+            check(f.enemies.size==2)
+            val old = f.score
+            b.hp=1f
+            f.shots.add(Shot(b.x,b.y,0f,-1f,10f,true))
+            f.step()
+            check(f.won && f.score==old+b.kind.points)
+        }
+        check(seen.size==3)
+    }
+
+    @Test fun independentExpiryAndLaserTracking() {
+        val f = game()
+        f.immune = 1000
+        f.collect(Pack.POWER)
+        check(f.damage == 20f)
+        repeat(120) { f.step() }
+        f.collect(Pack.POWER)
+        f.collect(Pack.BEAM)
+        val target = Enemy(Kind.HUNTER,f.plane.x,220f,300f)
+        val other = Enemy(Kind.SCOUT,25f,150f)
+        f.enemies.addAll(listOf(target,other))
+        f.shots.clear()
+        repeat(6) { f.step() }
+        check(abs(target.hp-90f)<.01f && other.hp==50f)
+        repeat(474) { f.step() }
+        check(f.laser && f.damage==20f)
+        repeat(120) { f.step() }
+        check(!f.laser && f.damage==10f)
+    }
+
+    @Test fun hunterLocksOnAndStays() {
+        val f = game()
+        val hunter = Enemy(Kind.HUNTER,20f,120f,160f)
+        f.enemies.add(hunter)
+        f.immune=1200
+        repeat(20) { f.step() }
+        check(!hunter.tracking && hunter.x == 20f)
+        repeat(360) { f.shots.clear(); f.step() }
+        check(hunter.tracking && hunter in f.enemies)
+        check(hunter.distance(f.plane.x,f.plane.y)<150f)
+    }
+
+    @Test fun campaignWithAutomaticFire() {
+        var carried = 0
+        val pilot = Pilot()
+        for (stage in 1..12) {
+            val f = Flight(pilot,640f,stage,carried,Random(stage))
+            f.immune = 7200
+            repeat(7200) { if (!f.done) f.step() }
+            check(f.won && f.score >= carried)
+            check(f.bossRound == (stage % 4 == 0))
+            check(f.score == pilot.balance && f.score == pilot.record)
+            carried = f.score
+        }
+        check(pilot.stage == 12)
+    }
+
+    @Test fun survivalRewardAndUpgrade() {
+        val f=game()
+        f.immune=2000
+        repeat(1799) { f.step() }
+        check(!f.done)
+        f.step()
+        check(f.won)
+        val p=Pilot()
+        val next=Flight(p,640f,2,12)
+        next.collect(Pack.POWER)
+        next.collect(Pack.WIDE)
+        check(p.record==14 && p.stage==2 && p.balance==2)
+        p.buy(true)
+        p.buy(false)
+        p.buy(true)
+        check(p.balance==0 && p.maxHp==520 && p.factor==1.02f)
+    }
+}
