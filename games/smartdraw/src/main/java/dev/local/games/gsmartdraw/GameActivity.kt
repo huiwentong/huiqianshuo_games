@@ -1,6 +1,8 @@
 package dev.local.games.gsmartdraw
 
 import android.Manifest
+import android.animation.ValueAnimator
+import android.media.MediaPlayer
 import android.app.*
 import android.content.pm.PackageManager
 import android.graphics.*
@@ -23,6 +25,8 @@ class GameActivity : ComponentActivity() {
     private lateinit var audio: AudioSettings
     private var chooser: View? = null
     private var saving = false
+    private var music: MediaPlayer? = null
+    private var fadeIn: ValueAnimator? = null
     private val navy = Color.parseColor("#223659")
     private val mint = Color.parseColor("#D7F6ED")
     private fun dp(n: Int) = (n * resources.displayMetrics.density + .5f).toInt()
@@ -327,6 +331,47 @@ class GameActivity : ComponentActivity() {
         }.start()
     }
 
-    override fun onResume() { super.onResume(); syncSound() }
-    override fun onPause() { paper.finishGesture(); super.onPause() }
+    override fun onResume() {
+        super.onResume()
+        syncSound()
+        if (!audio.music) return
+        val player = music ?: MediaPlayer.create(this, R.raw.smartdraw_crayons)?.apply {
+            isLooping = true
+            setOnErrorListener { failed, _, _ ->
+                if (failed === music) releaseMusic()
+                true
+            }
+        } ?: return
+        music = player
+        player.setVolume(0f, 0f)
+        player.start()
+        fadeIn = ValueAnimator.ofFloat(0f, .48f).apply {
+            duration = 600
+            addUpdateListener {
+                val level = it.animatedValue as Float
+                player.setVolume(level, level)
+            }
+            start()
+        }
+    }
+
+    override fun onPause() {
+        fadeIn?.cancel()
+        fadeIn = null
+        music?.pause()
+        paper.finishGesture()
+        super.onPause()
+    }
+
+    private fun releaseMusic() {
+        fadeIn?.cancel()
+        fadeIn = null
+        music?.release()
+        music = null
+    }
+
+    override fun onDestroy() {
+        releaseMusic()
+        super.onDestroy()
+    }
 }
