@@ -25,16 +25,16 @@
   <node TEXT="一指操控与自动攻击" ID="ID_100013" POSITION="bottom_or_right" STYLE="bubble" COLOR="#086b72">
 <font SIZE="16" BOLD="true"/>
 <edge COLOR="#086b72" WIDTH="2"/>
-    <node TEXT="左右双摇杆" ID="ID_100014" FOLDED="true" COLOR="#263e56">
+    <node TEXT="双指直接拖动" ID="ID_100014" FOLDED="true" COLOR="#263e56">
 <font SIZE="13" BOLD="true"/>
-      <node TEXT="左、右手指各在本侧方向盘按下，分别绑定自己的坦克" ID="ID_100015" />
+      <node TEXT="按住蓝色或橙色坦克拖动，击毁后重新按住复活的坦克" ID="ID_100015" />
       <node TEXT="同时拖动互不干扰。跨过屏幕中线仍控制原车，抬起一指不影响另一方" ID="ID_100016" />
       <node TEXT="第三根手指不抢控制权，系统取消触控或暂停时清空方向" ID="ID_100017" />
 </node>
     <node TEXT="转向与停车" ID="ID_100018" FOLDED="true" COLOR="#263e56">
 <font SIZE="13" BOLD="true"/>
       <node TEXT="按偏移较大的轴取上下左右四向，炮口随车头转动" ID="ID_100019" />
-      <node TEXT="靠近中心或松手立即停车，朝向不变，仍持续射击" ID="ID_100020" />
+      <node TEXT="到达目标格或松手立即停车，朝向不变，仍持续射击" ID="ID_100020" />
       <node TEXT="顶墙可原地开炮，适合击碎砖墙或卡住路口" ID="ID_100021" />
 </node>
     <node TEXT="火力节奏" ID="ID_100022" FOLDED="true" COLOR="#263e56">
@@ -188,7 +188,7 @@
 <font SIZE="13" BOLD="true"/>
       <node TEXT="暂停、切后台或失焦时，移动、射击、复活与刷新一起冻结" ID="ID_100108" />
       <node TEXT="回到前台先保留暂停，手动继续。退出用系统返回或返回大厅" ID="ID_100109" />
-      <node TEXT="音效跟随全局开关，退出释放音频资源" ID="ID_100110" />
+      <node TEXT="玩具巡游配乐和战斗音效分别跟随全局开关，退出释放音频资源" ID="ID_100110" />
 </node>
     <node TEXT="局后选项" ID="ID_100111" FOLDED="true" COLOR="#263e56">
 <font SIZE="13" BOLD="true"/>

@@ -31,18 +31,55 @@ internal fun neighbor(p: Int, d: Int): Int {
 internal class Controls {
     val owners = intArrayOf(-1, -1)
     val moves = IntArray(2)
-    fun claim(side: Int, pointer: Int) {
-        if (owners[side] < 0 && pointer !in owners) owners[side] = pointer
+    private val targetX = FloatArray(2)
+    private val targetY = FloatArray(2)
+    private val offsetX = FloatArray(2)
+    private val offsetY = FloatArray(2)
+
+    // All positions are in map cells. Bind the nearest live player only on down.
+    fun press(tanks: List<Tank>, pointer: Int, x: Float, y: Float) {
+        if (pointer in owners) return
+        var best = -1
+        var distance = .88f * .88f
+        for (i in 0..1) {
+            val t = tanks[i]
+            if (t.hp == 0) continue
+            val dx = x - (t.pos % W + .5f)
+            val dy = y - (t.pos / W + .5f)
+            val squared = dx*dx + dy*dy
+            if (squared < distance) { best = i; distance = squared }
+        }
+        if (best < 0 || owners[best] >= 0) return
+        owners[best] = pointer
+        offsetX[best] = x - (tanks[best].pos % W + .5f)
+        offsetY[best] = y - (tanks[best].pos / W + .5f)
+        drag(pointer, x, y)
     }
-    fun move(pointer: Int, x: Float, y: Float) {
+
+    fun drag(pointer: Int, x: Float, y: Float) {
         val i = owners.indexOf(pointer)
         if (i < 0) return
-        moves[i] = when {
-            x*x + y*y < .04f -> 0
-            abs(x) > abs(y) -> if (x > 0) 1 else -1
-            else -> if (y > 0) W else -W
-        }
+        targetX[i] = x - offsetX[i]
+        targetY[i] = y - offsetY[i]
     }
+
+    // Recompute each tick even if Android sends no new MOVE events.
+    fun update(tanks: List<Tank>): IntArray {
+        for (i in 0..1) {
+            if (owners[i] < 0) continue
+            val t = tanks[i]
+            if (t.hp == 0) { lift(owners[i]); continue }
+            val x = targetX[i] - (t.pos % W + .5f)
+            val y = targetY[i] - (t.pos / W + .5f)
+            moves[i] = when {
+                maxOf(abs(x), abs(y)) <= .52f -> 0
+                abs(x) > abs(y) -> if (x > 0) 1 else -1
+                else -> if (y > 0) W else -W
+            }
+        }
+        return moves
+    }
+
     fun lift(pointer: Int) {
         val i = owners.indexOf(pointer)
         if (i >= 0) { owners[i] = -1; moves[i] = 0 }
@@ -80,6 +117,8 @@ internal class Arena(val mode: Mode, val level: Int, field: Field) {
     var result: String? = null
     var kills = 0
     var hits = 0
+    var volleys = 0
+    var destroyed = 0
     val victory get() = team && wave == 3 && tanks.size == 2 && bases[0].hp > 0
 
     private fun free(p: Int) = p >= 0 && tiles[p] == '.' &&
@@ -154,6 +193,7 @@ internal class Arena(val mode: Mode, val level: Int, field: Field) {
         if (t.shield == 0) {
             hits++
             if (--t.hp == 0) {
+                destroyed++
                 if (t.team == 2) kills++ else t.recovery = 60
             }
         }
@@ -184,6 +224,7 @@ internal class Arena(val mode: Mode, val level: Int, field: Field) {
             }
             t.wait--
             if (t.cooldown-- <= 0) {
+                if (i < 2) volleys++
                 shots.add(Shot(t.team,t.pos,t.dir))
                 t.cooldown = t.kind.reload-1
             }

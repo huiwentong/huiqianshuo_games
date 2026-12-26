@@ -33,17 +33,45 @@ class ArenaTest {
     }
 
     @Test fun independentPointersAndCancel() {
-        val c=Controls()
-        c.claim(0,17); c.claim(1,9); c.claim(1,42)
-        c.move(17,1f,.5f); c.move(9,0f,-1f); c.move(42,-1f,0f)
-        assertArrayEquals(intArrayOf(1,-W),c.moves)
+        val b = arena()
+        val c = Controls()
+        c.press(b.tanks, 17, 2.5f, 6.5f)
+        c.press(b.tanks, 9, 16.5f, 6.5f)
+        c.press(b.tanks, 42, 16.5f, 6.5f)
+        c.drag(17, 17f, 6f)
+        c.drag(9, 1f, 6f)
+        c.drag(42, 16f, 1f)
+        assertArrayEquals(intArrayOf(1,-1), c.update(b.tanks))
         c.lift(17)
-        assertArrayEquals(intArrayOf(0,-W),c.moves)
-        c.claim(0,3); c.move(3,.01f,-.05f)
-        assertEquals(0,c.moves[0])
+        assertArrayEquals(intArrayOf(0,-1), c.update(b.tanks))
         c.clear()
         assertArrayEquals(idle,c.moves)
         assertArrayEquals(intArrayOf(-1,-1),c.owners)
+    }
+
+    @Test fun dragStopsAtFingerAndReleasesOnDeath() {
+        val b = arena()
+        val c = Controls()
+        c.press(b.tanks, 7, 9.5f, 6.5f)
+        c.drag(7, 2.5f, 6.5f)
+        assertEquals(-1,c.owners[0])
+        c.press(b.tanks, 8, 2.8f, 6.5f)
+        c.drag(8, 2.85f, 6.6f)
+        assertArrayEquals(idle,c.update(b.tanks))
+        c.drag(8, 2.8f, 4.5f)
+        repeat(12) { b.tick(c.update(b.tanks)) }
+        assertEquals(5*W+2,b.tanks[0].pos) // Steel at (2,4) blocks the drag.
+        assertEquals(-W,c.moves[0])
+        c.drag(8, 1.8f, 5.5f)
+        repeat(10) { b.tick(c.update(b.tanks)) }
+        assertEquals(5*W+1,b.tanks[0].pos)
+        assertEquals(0,c.moves[0])
+        c.drag(8, .8f, 5.5f)
+        assertEquals(-1,c.update(b.tanks)[0])
+        b.tanks[0].hp = 0
+        assertEquals(0,c.update(b.tanks)[0])
+        c.press(b.tanks, 10, 1.5f, 5.5f)
+        assertEquals(-1,c.owners[0])
     }
 
     @Test fun parkedTanksKeepFiringAndBrickBreaks() {

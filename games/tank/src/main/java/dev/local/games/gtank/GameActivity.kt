@@ -1,15 +1,12 @@
 package dev.local.games.gtank
 
 import android.graphics.*
-import android.media.AudioManager
-import android.media.ToneGenerator
 import android.os.Bundle
 import android.os.SystemClock
 import android.view.MotionEvent
 import android.view.View
 import androidx.activity.ComponentActivity
 import androidx.activity.addCallback
-import dev.local.gameapi.AudioSettings
 import kotlin.math.min
 
 class GameActivity : ComponentActivity() {
@@ -20,6 +17,11 @@ class GameActivity : ComponentActivity() {
         game = Battlefield(this)
         setContentView(game)
         onBackPressedDispatcher.addCallback(this) { game.back() }
+    }
+
+    override fun onDestroy() {
+        game.release()
+        super.onDestroy()
     }
 
     override fun onPause() {
@@ -35,8 +37,22 @@ private class Battlefield(private val host: GameActivity) : View(host) {
     private val fields = host.assets.open("tank_maps.txt").bufferedReader().use { Field.parse(it.readText()) }
     private val prefs = host.getSharedPreferences("tank", 0)
     private var unlocked = prefs.getInt("unlocked", 1).coerceIn(1,10)
-    private val audio = AudioSettings(host)
-    private var tone: ToneGenerator? = null
+    private val sound = ToyAudio(host)
+    private val audio = sound.settings
+    private val sheet = BitmapFactory.decodeResource(resources, R.drawable.tank_toys)
+    private val sprites = arrayOf(
+        Rect(71,32,359,374), Rect(481,32,771,374), Rect(893,32,1184,374),
+        Rect(79,486,348,768), Rect(494,484,759,768), Rect(856,433,1225,788),
+        Rect(28,853,399,1216), Rect(458,877,792,1197), Rect(850,846,1227,1211)
+    )
+    private val dest = RectF()
+    private val spritePaint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
+    private val boardLeft = 134f
+    private val topEdge = 44f
+    private val cell = 28f
+    private val cream = 0xffffedca.toInt()
+    private val ink = 0xff533620.toInt()
+    private val grass = 0xff78b655.toInt()
     private val controls = Controls()
     private var mode = Mode.TEAM
     private var page = Page.MODES
@@ -49,11 +65,11 @@ private class Battlefield(private val host: GameActivity) : View(host) {
     private var dy = 0f
     private var safe = Rect()
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER }
-    private val navy = 0xff101f30.toInt()
-    private val panel = 0xff223d50.toInt()
-    private val gold = 0xffffd572.toInt()
-    private val pale = 0xffc9e4ed.toInt()
-    private val colors = intArrayOf(0xff52d6ff.toInt(),0xffff954b.toInt(),0xffcd93ff.toInt())
+    private val navy = 0xff50883e.toInt()
+    private val panel = 0xffaa6638.toInt()
+    private val gold = 0xffffd154.toInt()
+    private val pale = 0xfffff5dc.toInt()
+    private val colors = intArrayOf(0xff075cb9.toInt(),0xffb64600.toInt(),0xff782cad.toInt())
 
     init {
         setOnApplyWindowInsetsListener { _, insets ->
@@ -70,7 +86,7 @@ private class Battlefield(private val host: GameActivity) : View(host) {
         controls.clear()
         buttons.clear()
         last = SystemClock.uptimeMillis()
-        if (next != Page.PLAY) tone?.stopTone()
+        sound.sync(next == Page.PLAY && hasWindowFocus())
         invalidate()
     }
 
@@ -91,9 +107,7 @@ private class Battlefield(private val host: GameActivity) : View(host) {
     }
 
     fun freeze() {
-        if (page == Page.PLAY) show(Page.PAUSE)
-        tone?.release()
-        tone = null
+        if (page == Page.PLAY) show(Page.PAUSE) else sound.sync(false)
     }
 
     override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
@@ -101,31 +115,30 @@ private class Battlefield(private val host: GameActivity) : View(host) {
         if (!hasWindowFocus) freeze()
     }
 
-    private fun beep(id: Int) {
-        if (!audio.sound) return
-        if (tone == null) tone = runCatching { ToneGenerator(AudioManager.STREAM_MUSIC,30) }.getOrNull()
-        tone?.startTone(id,70)
-    }
+    fun release() = sound.release()
 
     private fun advance() {
         val now = SystemClock.uptimeMillis()
         if (now-last > 250) last = now-250
         val before = battle.hits
+        val shots = battle.volleys
+        val lost = battle.destroyed
         while (now-last >= 50) {
             last += 50
             if (countdown > 0) { countdown--; continue }
-            battle.tick(controls.moves)
+            battle.tick(controls.update(battle.tanks))
+            controls.update(battle.tanks)
             if (battle.result != null) {
                 if (battle.victory) {
                     unlocked = maxOf(unlocked, min(10,battle.level+2))
                     prefs.edit().putInt("unlocked",unlocked).apply()
                 }
                 show(Page.END)
-                beep(ToneGenerator.TONE_PROP_ACK)
+                sound.effects(false, false, false, true)
                 return
             }
         }
-        if (battle.hits != before) beep(ToneGenerator.TONE_PROP_BEEP)
+        sound.effects(shots != battle.volleys, before != battle.hits, lost != battle.destroyed, false)
         postInvalidateOnAnimation()
     }
 
@@ -142,8 +155,10 @@ private class Battlefield(private val host: GameActivity) : View(host) {
     }
 
     private fun Canvas.button(x: Float,y: Float,w: Float,s: String,bright: Boolean = false,action: () -> Unit) {
+        box(x,y+3,w,44f,ink,15f)
         box(x,y,w,44f,if (bright) gold else panel,15f)
-        label(s,x+w/2,y+22,17f,if (bright) navy else Color.WHITE)
+        box(x+9,y+2,w-18,3f,0x55ffffff,2f)
+        label(s,x+w/2,y+22,17f,if (bright) ink else Color.WHITE)
         buttons.add(Button(RectF(x,y,x+w,y+44),action))
     }
 
@@ -159,6 +174,10 @@ private class Battlefield(private val host: GameActivity) : View(host) {
         c.save()
         c.translate(dx,dy)
         c.scale(scale,scale)
+        if (page == Page.MODES) for (i in 0..8) {
+            val x = i * 100f
+            c.sprite(7,x,if (i%2==0) 415f else 3f,36f)
+        }
         buttons.clear()
         if (page == Page.PLAY) advance()
         when (page) {
@@ -174,21 +193,22 @@ private class Battlefield(private val host: GameActivity) : View(host) {
 
     private fun Canvas.menu() {
         button(16f,14f,113f,"‹ 返回大厅") { host.finish() }
-        label("双人坦克大战",400f,44f,34f,gold)
-        label("同屏双人   /   每人一指控制方向   /   自动开火",400f,88f,17f,pale)
+        label("双人坦克大战",400f,46f,34f,ink)
+        label("双人坦克大战",400f,43f,34f,gold)
+        label("按住自己的坦克拖动   ·   松手停车   ·   自动开火",400f,88f,17f,pale)
         Mode.entries.forEachIndexed { i,m ->
             val x = 21f+i*256f
-            box(x,122f,246f,215f,panel,20f)
-            box(x+14,137f,218f,98f,navy,14f)
-            vehicle(x+75,187f,1,colors[0],40f)
-            vehicle(x+171,187f,if (i==0) 1 else -1,colors[1],40f)
-            if (i==2) vehicle(x+123,159f,W,colors[2],27f)
+            box(x,122f,246f,215f,cream,20f)
+            box(x+14,137f,218f,98f,grass,14f)
+            vehicle(x+75,187f,1,0,55f)
+            vehicle(x+171,187f,if (i==0) 1 else -1,1,55f)
+            if (i==2) vehicle(x+123,159f,W,2,32f)
             else label(if (i==0) "+" else "VS",x+123,187f,17f,gold)
             label(m.title,x+123,267f,24f,colors[i])
-            label(m.rule,x+123,306f,14f,pale)
+            label(m.rule,x+123,306f,14f,ink)
             buttons.add(Button(RectF(x,122f,x+246,337f)) { mode=m; show(Page.MAPS) })
         }
-        label("左手区  1P     •     选好地图后倒数 3 秒     •     2P  右手区",400f,381f,16f,pale)
+        label("蓝色 1P     •     倒数 3 秒时就能按住坦克     •     橙色 2P",400f,381f,16f,pale)
     }
 
     private fun Canvas.maps() {
@@ -199,62 +219,59 @@ private class Battlefield(private val host: GameActivity) : View(host) {
             val x=15f+i%5*155f
             val y=68f+i/5*152f
             val open=mode!=Mode.TEAM || i<unlocked
-            box(x,y,148f,144f,panel,12f)
+            box(x,y,148f,144f,cream,12f)
             save()
             translate(x+7.5f,y+8)
             scale(7f,7f)
             terrain(f.tiles.toCharArray())
             val bases = if (mode==Mode.TEAM) listOf(218) else listOf(115,131)
-            bases.forEachIndexed { j,p -> box(p%W-.2f,p/W-.2f,1.4f,1.4f,colors[j],.15f) }
+            bases.forEachIndexed { j,p -> sprite(5+j,p%W+.5f,p/W+.5f,1.6f) }
             restore()
-            label("${i+1}  ${f.name}",x+74,y+121,16f)
+            label("${i+1}  ${f.name}",x+74,y+121,16f,ink)
             if (open) buttons.add(Button(RectF(x,y,x+148,y+144)) { start(i) })
             else {
-                box(x,y,148f,144f,0xb0101f30.toInt(),12f)
+                box(x,y,148f,144f,0xb04c3723.toInt(),12f)
                 label("待解锁",x+74,y+56,16f,pale)
             }
         }
         label("砖墙可击碎     ·     钢墙挡炮弹     ·     水面可射击",400f,392f,16f,pale)
     }
 
+    private fun Canvas.sprite(id: Int, x: Float, y: Float, size: Float) {
+        val r = size / 2
+        dest.set(x-r,y-r,x+r,y+r)
+        drawBitmap(sheet,sprites[id],dest,spritePaint)
+    }
+
     private fun Canvas.terrain(tiles: CharArray) {
-        box(0f,0f,19f,13f,0xff355c51.toInt(),.15f)
+        box(-.18f,-.18f,19.36f,13.36f,0xffbc5138.toInt(),.21f)
+        box(0f,0f,19f,13f,grass,.08f)
         for (p in tiles.indices) {
             val x=(p%W).toFloat()
             val y=(p/W).toFloat()
+            box(x,y,.98f,.97f,0xffc9ed9d.toInt(),.11f)
+            box(x+.02f,y+.05f,.95f,.91f,
+                if (p%2==0) 0xfface08d.toInt() else 0xffa7db89.toInt(),.10f)
             when (tiles[p]) {
-                '#' -> {
-                    box(x,y,.99f,.99f,0xff192b39.toInt(),.09f)
-                    box(x+.05f,y+.04f,.89f,.8f,0xff91a2ae.toInt(),.09f)
-                    box(x+.2f,y+.2f,.59f,.5f,0xff5a7182.toInt(),.05f)
-                }
-                'b' -> {
-                    box(x,y,.98f,.98f,0xff8c4433.toInt(),.05f)
-                    box(x+.04f,y+.04f,.9f,.38f,0xffe79665.toInt(),.04f)
-                    for (k in 0..1) box(x+.04f+.48f*k,y+.51f,.42f,.38f,0xffd97949.toInt(),.04f)
+                '#','b' -> {
+                    box(x+.04f,y+.10f,.98f,.96f,0x38244220,.15f)
+                    sprite(if (tiles[p]=='b') 3 else 4,x+.5f,y+.48f,1.02f)
                 }
                 '~' -> {
-                    box(x,y,1f,1f,0xff247ba4.toInt(),0f)
-                    box(x+.2f,y+.3f,.55f,.09f,0xff70d4e1.toInt())
+                    box(x,y,1f,1f,0xff37bce1.toInt(),.08f)
+                    box(x+.12f,y+.22f,.52f,.09f,0xffb6f5ff.toInt())
+                    box(x+.48f,y+.68f,.33f,.07f,0xff91ebfa.toInt())
                 }
-                else -> if (p%2==0) box(x,y,1f,1f,0x09000000,0f)
             }
         }
     }
 
-    private fun Canvas.vehicle(x: Float,y: Float,d: Int,color: Int,r: Float) {
+    private fun Canvas.vehicle(x: Float,y: Float,d: Int,id: Int,r: Float) {
         save()
         translate(x,y)
         rotate(90f*directions.indexOf(d))
-        scale(r,r)
-        for (a in listOf(-.49f,.26f)) {
-            box(a,-.42f,.23f,.92f,navy,.06f)
-            for (j in 0..3) box(a+.02f,-.35f+j*.22f,.19f,.08f,0xff5f7481.toInt(),.01f)
-        }
-        box(-.31f,-.41f,.62f,.87f,color,.1f)
-        box(-.22f,-.23f,.44f,.47f,navy,.12f)
-        box(-.08f,-.66f,.16f,.67f,Color.WHITE,.03f)
-        box(-.15f,-.15f,.3f,.31f,color,.08f)
+        dest.set(-.5f*r,-.68f*r,.5f*r,.51f*r)
+        drawBitmap(sheet,sprites[id],dest,spritePaint)
         restore()
     }
 
@@ -266,68 +283,80 @@ private class Battlefield(private val host: GameActivity) : View(host) {
             Mode.CHAOS -> "紫军增援 ${8-b.ticks/20%8} 秒    击毁 ${b.kills}"
             Mode.DUEL -> "摧毁敌方基地"
         }
-        label("${b.level+1}  ${f.name}    ·    $status",400f,21f,16f,pale)
+        label("${b.level+1}  ${f.name}    ·    $status",400f,20f,16f,pale)
         save()
-        translate(134f,44f)
-        scale(28f,28f)
+        translate(boardLeft,topEdge)
+        scale(cell,cell)
         terrain(b.tiles)
-        b.bases.forEach {
-            val x=(it.pos%W).toFloat()
-            val y=(it.pos/W).toFloat()
-            box(x,y,1f,1f,navy,.15f)
-            label("★",x+.5f,y+.5f,.88f,colors[it.team])
-        }
+        b.bases.forEach { sprite(5+it.team,it.pos%W+.5f,it.pos/W+.5f,1.15f) }
         b.tanks.forEachIndexed { i,t ->
             if (t.hp==0) return@forEachIndexed
             val x=t.pos%W+.5f
             val y=t.pos/W+.5f
             val col=colors[min(i,2)]
-            if (t.shield>0) { paint.color=0x77ffffff; drawCircle(x,y,.61f,paint) }
-            vehicle(x,y,t.dir,col,when(t.kind) {
-                Kind.BOSS -> 1.18f
-                Kind.SCOUT -> .72f
+            if (t.shield>0 || (i<2 && controls.owners[i]>=0)) {
+                paint.color=if (t.shield>0) Color.WHITE else col
+                paint.style=Paint.Style.STROKE
+                paint.strokeWidth=.095f
+                drawCircle(x,y,.66f,paint)
+                paint.style=Paint.Style.FILL
+            }
+            vehicle(x,y,t.dir,if (t.kind==Kind.BOSS) 8 else min(i,2),when(t.kind) {
+                Kind.BOSS -> 1.14f
+                Kind.SCOUT -> .74f
                 Kind.HEAVY -> 1f
-                else -> .91f
+                else -> .92f
             })
-            box(x-.43f,y-.54f,.86f,.09f,navy)
-            box(x-.43f,y-.54f,.86f*t.hp/t.kind.armor,.09f,col)
+            if (i>=2) {
+                box(x-.43f,y+.43f,.86f,.09f,cream)
+                box(x-.43f,y+.43f,.86f*t.hp/t.kind.armor,.09f,col)
+            }
         }
         b.shots.forEach {
-            paint.color=if (it.team==2) 0xffffacf7.toInt() else gold
-            drawCircle(it.pos%W+.5f,it.pos/W+.5f,.14f,paint)
+            val x=it.pos%W+.5f
+            val y=it.pos/W+.5f
+            paint.color=if (it.team==2) colors[2] else 0xffee7200.toInt()
+            drawCircle(x,y,.17f,paint)
+            paint.color=Color.WHITE
+            drawCircle(x,y,.10f,paint)
         }
         restore()
         if (page==Page.PLAY) button(692f,8f,96f,"暂停") { show(Page.PAUSE) }
         for (i in 0..1) {
-            val x=if (i==0) 67f else 733f
+            val x=if (i==0) 64f else 736f
             val t=b.tanks[i]
-            label("${i+1}P",x,101f,26f,colors[i])
-            label(if (t.hp>0) "装甲 ${t.hp}/4" else "复活 ${(t.recovery+19)/20}s",x,137f,16f)
-            if (!b.team) label("基地 ${b.bases[i].hp}/8",x,166f,16f,colors[i])
-            paint.color=panel
-            drawCircle(x,290f,61f,paint)
-            directions.forEachIndexed { j,d ->
-                label(listOf("▲","▶","▼","◀")[j],x+when(d){1->40;-1->-40;else->0},
-                    290f+when(d){W->40;-W->-40;else->0},22f,if (d==controls.moves[i]) gold else colors[i])
+            box(x-55,84f,110f,216f,ink,22f)
+            box(x-55,79f,110f,216f,cream,22f)
+            label("${i+1}P",x,110f,24f,colors[i])
+            label(if (t.hp>0) "装甲 ${t.hp}/4" else "复活 ${(t.recovery+19)/20}s",x,147f,16f,ink)
+            for (j in 0..3) {
+                paint.color=if (j<t.hp) colors[i] else 0xffccb99a.toInt()
+                drawCircle(x-30+20*j,173f,8f,paint)
             }
-            paint.color=colors[i]
-            drawCircle(x,290f,12f,paint)
+            val base=b.bases[if (b.team) 0 else i]
+            sprite(5+base.team,x,222f,54f)
+            label("基地 ${base.hp}/${if (b.team) 10 else 8}",x,268f,15f,ink)
+            sprite(7,x,361f,52f)
         }
         if (countdown>0 && page==Page.PLAY) {
-            box(161f,157f,478f,124f,0xe6101f30.toInt(),18f)
-            label("${(countdown+19)/20}",400f,197f,43f,gold)
-            label(f.tip,400f,247f,17f)
+            box(182f,150f,436f,128f,cream,18f)
+            label("${(countdown+19)/20}",400f,180f,36f,ink)
+            label("按住蓝色或橙色坦克拖动",400f,218f,18f,ink)
+            label(f.tip,400f,251f,15f,ink)
         }
     }
 
     private fun Canvas.overlay() {
         drawColor(0xb0101f30.toInt())
-        box(178f,80f,444f,260f,navy,22f)
-        label(battle.result ?: "已暂停",400f,121f,25f,gold)
+        box(178f,80f,444f,260f,cream,22f)
+        label(battle.result ?: "已暂停",400f,121f,25f,ink)
         val more=battle.victory && battle.level<9
         if (page==Page.PAUSE) {
-            button(206f,161f,185f,"继续游戏",true) { show(Page.PLAY) }
-            button(409f,161f,185f,if (audio.sound) "音效 开" else "音效 关") {
+            button(206f,161f,120f,"继续游戏",true) { show(Page.PLAY) }
+            button(340f,161f,120f,if (audio.music) "音乐 开" else "音乐 关") {
+                audio.music=!audio.music; invalidate()
+            }
+            button(474f,161f,120f,if (audio.sound) "音效 开" else "音效 关") {
                 audio.sound=!audio.sound; invalidate()
             }
         } else {
@@ -353,9 +382,8 @@ private class Battlefield(private val host: GameActivity) : View(host) {
             MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
                 val button=buttons.firstOrNull { it.bounds.contains(x,y) }
                 if (button!=null) { button.action(); return true }
-                if (page==Page.PLAY && y in 191f..405f) {
-                    if (x in 0f..134f) controls.claim(0,e.getPointerId(i))
-                    if (x in 666f..800f) controls.claim(1,e.getPointerId(i))
+                if (page==Page.PLAY) {
+                    controls.press(battle.tanks,e.getPointerId(i),(x-boardLeft)/cell,(y-topEdge)/cell)
                 }
             }
             MotionEvent.ACTION_POINTER_UP, MotionEvent.ACTION_UP -> controls.lift(e.getPointerId(i))
@@ -364,10 +392,8 @@ private class Battlefield(private val host: GameActivity) : View(host) {
         if (page==Page.PLAY) {
             for (j in 0 until e.pointerCount) {
                 val pointer=e.getPointerId(j)
-                val side=controls.owners.indexOf(pointer)
-                if (side<0) continue
-                val center=if (side==0) 67f else 733f
-                controls.move(pointer,((e.getX(j)-dx)/scale-center)/61,((e.getY(j)-dy)/scale-290)/61)
+                controls.drag(pointer,((e.getX(j)-dx)/scale-boardLeft)/cell,
+                    ((e.getY(j)-dy)/scale-topEdge)/cell)
             }
         }
         return true
