@@ -1,16 +1,24 @@
 # 智慧画图
 
-在 Freeplane 打开 [智慧画图.mm](智慧画图.mm)，选中中心节点，按 Insert 添加子主题，保存即可。当前等待玩法说明，入口保持隐藏。
+按 [智慧画图.mm](智慧画图.mm) 为 1～3 岁宝宝设计。竖屏，左侧工具栏，右侧白色画纸。默认使用红色圆头刷。
+
+- 铅笔拖动时预览直线，松手确定。刷子可选圆头、宽刷和星星，笔尖有 8 dp 防抖距离。橡皮擦恢复白底。
+- 颜料提供十色。图章提供恐龙、小狗、兔子、猫咪、三角形、方形、圆形、六边形和五角星，轻点一次盖一个。
+- 在系统双击时限内连续轻点同一位置，按当前颜色填充连通的同色像素。按上下左右判断连通，接触画纸边缘就取消。单击等待双击时限后生效。
+- 新画纸需确认。返回先关闭选项，再退出游戏。未保存时退出有提示。当前画纸只在内存中保留，进程终止会丢失未保存内容。
+- 保存导出白底 PNG 到相册 Pictures/SmartDraw，不含工具栏。Android 8～9 首次保存需要写入权限，Android 10 起使用 MediaStore。没有计时或背景音乐，工具点击音效跟随公共音效开关。
 
 ## 本分支验证
 
-从工作树根目录运行以下命令。初始化脚本只在本次 Gradle 调用中加载游戏库，主应用 APK 暂不包含它。
+工作树根目录执行以下命令。临时脚本会在模块 build 下生成大厅源码副本，仅供此分支调试，不要与 clean 同时运行。正式注册前直接构建主项目不会显示智慧画图。
 
 ~~~powershell
 . ./scripts/env.ps1
-./gradlew.bat -I games/smartdraw/preview.init.gradle :games:smartdraw:testDebugUnitTest :games:smartdraw:assembleDebug :app:assembleDebug --offline
+./gradlew.bat -I games/smartdraw/preview.init.gradle :games:smartdraw:testDebugUnitTest :games:smartdraw:assembleDebug :app:assembleDebug --offline "-Pkotlin.compiler.execution.strategy=in-process"
 ./scripts/check-scope.ps1 -Id smartdraw -Base main
 ~~~
+
+设备验收时，从大厅进入，检查笔刷防抖与直线预览、十色和全部图章。画闭合框双击内部，擦开边缘后换色双击，确认不会外溢。切后台再返回，检查新建取消、未保存退出提示、拒绝写入权限和相册实际 PNG。最后检查返回大厅及旧游戏入口。调试签名可能与主工作区不同，请勿清除已有存档。
 
 ## 新游戏默认流程建议（供维护者纳入根规则）
 

@@ -4,3 +4,26 @@ settingsEvaluated { settings ->
         settings.include(':games:smartdraw')
     }
 }
+
+// Debug-only preview from an isolated copy of the lobby sources.
+gradle.beforeProject { p ->
+    if (p.path == ':app') {
+        p.pluginManager.withPlugin('com.android.application') {
+            def src = p.file('src/main/java')
+            def preview = p.rootProject.file('games/smartdraw/build/preview/java')
+            def registry = 'dev/local/balloons/registry/GameRegistry.kt'
+            if (!new File(src, registry).text.contains('gsmartdraw.Entry')) {
+                p.copy {
+                    from src
+                    into preview
+                    filteringCharset = 'UTF-8'
+                    filesMatching(registry) {
+                        filter { s -> s.replace('// game-entry-anchor', 'dev.local.games.gsmartdraw.Entry,') }
+                    }
+                }
+                p.android.sourceSets.main.java.setSrcDirs([preview])
+                p.dependencies.add('implementation', p.project(':games:smartdraw'))
+            }
+        }
+    }
+}

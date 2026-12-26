@@ -19,6 +19,9 @@ android {
 }
 
 dependencies {
+    // Use the JUnit bundled with the pinned Gradle distribution for offline builds.
+    val lib = gradle.gradleHomeDir!!.resolve("lib")
+    testImplementation(files(lib.resolve("junit-4.13.2.jar"), lib.resolve("hamcrest-core-1.3.jar")))
     implementation(project(":core:game-api"))
     implementation("androidx.activity:activity-compose:1.10.1")
     implementation("androidx.compose.foundation:foundation:1.7.8")
