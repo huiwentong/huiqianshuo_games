@@ -18,6 +18,8 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.local.gameapi.GameEntry
@@ -48,59 +50,70 @@ fun LobbyScreen(games: List<GameEntry>, music: Boolean, sound: Boolean,
         Image(painterResource(games.first().info.backdrop), null, Modifier.fillMaxSize(),
             contentScale = ContentScale.FillBounds)
         BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding()) {
-            val gap = (maxHeight * 0.035f).coerceIn(8.dp, 38.dp)
-            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp, vertical = 8.dp),
+            val gap = (maxHeight * .024f).coerceIn(8.dp, 28.dp)
+            val iconSize = (maxHeight * .106f).coerceIn(54.dp, 96.dp)
+            val columns = if (maxWidth < 320.dp || games.size == 1) 1 else 2
+            Column(Modifier.align(Alignment.TopCenter).widthIn(max = 560.dp).fillMaxWidth()
+                .verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 6.dp),
                 horizontalAlignment = Alignment.CenterHorizontally) {
-                Row(Modifier.widthIn(max = 460.dp).fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     AudioButton("音乐", music, onMusic)
                     AudioButton("音效", sound, onSound)
                 }
-                Spacer(Modifier.height(gap))
-                BasicText("游戏大厅", style = TextStyle(color = Color.White, fontSize = 40.sp,
+                BasicText("游戏大厅", style = TextStyle(color = Color.White, fontSize = 36.sp,
                     fontWeight = FontWeight.Black, letterSpacing = 3.sp,
                     shadow = Shadow(Color(0xFF087DB1), Offset(0f, 6f), 3f)))
                 Spacer(Modifier.height(gap))
-                games.forEach { GameCard(it) }
+                games.chunked(columns).forEachIndexed { index, row ->
+                    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        row.forEachIndexed { offset, game ->
+                            GameCard(game, index * columns + offset, iconSize,
+                                Modifier.weight(1f).fillMaxHeight())
+                        }
+                        if (row.size < columns) Spacer(Modifier.weight(1f))
+                    }
+                    Spacer(Modifier.height(14.dp))
+                }
+                val context = LocalContext.current
+                games.forEach { game ->
+                    game.recordsIntent(context)?.let { records ->
+                        Box(Modifier.shadow(3.dp, pill).background(Color.White, pill)
+                            .clickable(role = Role.Button) { context.startActivity(records) }
+                            .padding(horizontal = 20.dp, vertical = 13.dp)) {
+                            Label("★  ${game.info.name} · 成就与战绩  ›", 15)
+                        }
+                        Spacer(Modifier.height(10.dp))
+                    }
+                }
             }
         }
     }
 }
 
+private val accents = listOf(Color(0xFFC62954), Color(0xFF057957),
+    Color(0xFF773AC1), Color(0xFF175EB3))
+
 @Composable
-private fun GameCard(game: GameEntry) {
+private fun GameCard(game: GameEntry, position: Int, iconSize: Dp, modifier: Modifier) {
     val context = LocalContext.current
-    val shape = RoundedCornerShape(28.dp)
-    Column(Modifier.widthIn(max = 380.dp).fillMaxWidth(),
+    val shape = RoundedCornerShape(24.dp)
+    val accent = accents[position % accents.size]
+    Column(modifier.shadow(5.dp, shape).background(Color.White, shape)
+        .clickable(role = Role.Button, onClickLabel = "进入${game.info.name}") {
+            context.startActivity(game.createIntent(context))
+        }.padding(horizontal = 8.dp, vertical = 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally) {
-        Column(Modifier.shadow(5.dp, shape).background(Color.White, shape)
-            .clickable(role = Role.Button, onClickLabel = "进入游戏") {
-                context.startActivity(game.createIntent(context))
-            }.padding(16.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Image(painterResource(game.info.icon), null, Modifier.size(68.dp)
-                    .clip(RoundedCornerShape(20.dp)))
-                Spacer(Modifier.width(14.dp))
-                Column {
-                    Label(game.info.name, 24)
-                    Spacer(Modifier.height(4.dp))
-                    Label(game.info.tagline, 14, Color(0xFF486884))
-                }
-            }
-            Spacer(Modifier.height(14.dp))
-            Box(Modifier.fillMaxWidth().background(Color(0xFFE68A17), pill).padding(bottom = 4.dp)
-                .background(Color(0xFFFFD34D), pill).padding(vertical = 10.dp),
-                contentAlignment = Alignment.Center) { Label("▶  进入游戏", 20, Color(0xFF613705)) }
-        }
-        game.recordsIntent(context)?.let { records ->
-            Spacer(Modifier.height(14.dp))
-            Box(Modifier.shadow(3.dp, pill).background(Color.White, pill)
-                .clickable(role = Role.Button) { context.startActivity(records) }
-                .padding(horizontal = 24.dp, vertical = 12.dp)) {
-                Label("★  我的成就与战绩  ›", 17)
-            }
-        }
-        Spacer(Modifier.height(18.dp))
+        Image(painterResource(game.info.icon), null, Modifier.size(iconSize)
+            .clip(RoundedCornerShape(20.dp)))
+        Spacer(Modifier.height(6.dp))
+        Label(game.info.name, 20)
+        Spacer(Modifier.height(2.dp))
+        BasicText(game.info.tagline, style = TextStyle(fontSize = 12.sp, color = Color(0xFF486884),
+            textAlign = TextAlign.Center))
+        Spacer(Modifier.height(9.dp))
+        Spacer(Modifier.weight(1f))
+        Box(Modifier.fillMaxWidth(.86f).background(accent, pill).padding(vertical = 7.dp),
+            contentAlignment = Alignment.Center) { Label("▶  开始", 15, Color.White) }
     }
 }
