@@ -2,7 +2,7 @@
 
 [多 Agent 与 Worktree 开发流程](docs/WORKTREE.md) · [协作规范](AGENTS.md) · [游戏模板](templates/game-template)
 
-大厅提供六款离线游戏。选择游戏后点击“开始游戏”，快乐戳气球和无敌打飞机另有战绩入口。大厅音效开关适用于全部游戏，音乐开关控制大厅和有背景音乐的游戏。
+大厅提供七款离线游戏。大厅和六款单人游戏跟随系统屏幕方向，双人坦克大战使用横屏。选择游戏后点击“开始游戏”，快乐戳气球和无敌打飞机另有战绩入口。大厅音效开关适用于全部游戏，音乐开关控制大厅和有背景音乐的游戏。
 
 | 游戏 | 开始游玩 | 本机保存 |
 | --- | --- | --- |
@@ -12,6 +12,7 @@
 | [无敌打飞机](games/skyfighter/README.md) | 按住战机拖动，躲避来弹，迎战首领 | 积分、升级、最高分和关卡 |
 | [智慧画图](games/smartdraw/README.md) | 选笔刷画线，盖图章，双击封闭区域填色 | 手动导出 PNG 到相册 |
 | [宝宝拼图](games/babypuzzle/README.md) | 选择绘本，拖动或点选拼好 4 块或 9 块图案 | 最近一局的绘本、难度、已拼位置和托盘顺序 |
+| [双人坦克大战](games/tank/README.md) | 同屏双人拖动坦克，自动开火，可选合作、对战或大乱斗 | 已解锁的最高合作关卡 |
 
 ## 项目结构
 
@@ -59,5 +60,5 @@ adb version
 
 ## 验证与试玩
 
-- 运行 `.\scripts\test-game.ps1` 单独模拟气球对局。加上 `-Id` 和游戏 ID（balloon、match3、brick、skyfighter、smartdraw 或 babypuzzle）会构建整个应用并运行指定游戏的规则测试。
+- 运行 `.\scripts\test-game.ps1` 单独模拟气球对局。加上 `-Id` 和游戏 ID（balloon、match3、brick、skyfighter、smartdraw、babypuzzle 或 tank）会构建整个应用并运行指定游戏的规则测试。
 - 本机可运行 `.\scripts\play-desktop.ps1` 使用已安装的 Android Studio Layoutlib 试玩。修改代码后先重新构建。桌面版使用鼠标和独立的 `.cache/desktop-profile.txt` 存档，不与 APK 同步。

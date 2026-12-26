@@ -5,7 +5,8 @@
     <application android:label="惠千朔的游戏乐园"
         android:icon="@mipmap/hub_launcher" android:roundIcon="@mipmap/hub_launcher"
         android:allowBackup="false" android:theme="@android:style/Theme.Material.Light.NoActionBar">
-        <activity android:name=".MainActivity" android:screenOrientation="portrait" android:exported="true">
+        <activity android:name=".MainActivity" android:screenOrientation="user"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />

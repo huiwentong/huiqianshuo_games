@@ -127,28 +127,33 @@ private fun Game(books: List<Book>, game: Puzzle, music: Boolean, toggle: () -> 
         round++
         save(Puzzle.new((index + books.size) % books.size, side))
     }
-    Box(Modifier.fillMaxSize().background(Cream).safeDrawingPadding(), Alignment.Center) {
-        Column(Modifier.widthIn(max = 680.dp).fillMaxWidth().verticalScroll(rememberScrollState())
+    BoxWithConstraints(Modifier.fillMaxSize().background(Cream).safeDrawingPadding(), Alignment.Center) {
+        val wide = maxWidth > maxHeight && maxWidth >= 600.dp
+        val boardHeight = if (wide) (maxHeight - 252.dp).coerceAtLeast(220.dp) else Dp.Infinity
+        val controls: @Composable () -> Unit = {
+            Button("绘本画册") { gallery = true }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button("4 块", game.side == 2) { start(side = 2) }
+                Button("9 块", game.side == 3) { start(side = 3) }
+            }
+        }
+        Column(Modifier.widthIn(max = if (wide) 960.dp else 680.dp).fillMaxWidth()
+            .verticalScroll(key(wide) { rememberScrollState() })
             .padding(horizontal = 12.dp, vertical = 8.dp),
-            Arrangement.spacedBy(16.dp), Alignment.CenterHorizontally) {
+            Arrangement.spacedBy(if (wide) 8.dp else 16.dp), Alignment.CenterHorizontally) {
             Strip {
                 Button("‹ 大厅", action = exit)
                 Label("宝宝拼图", 23)
+                if (wide) controls()
                 Button(if (music) "♪ 音乐开" else "♪ 音乐关", music, toggle)
             }
-            Strip {
-                Button("绘本画册") { gallery = true }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button("4 块", game.side == 2) { start(side = 2) }
-                    Button("9 块", game.side == 3) { start(side = 3) }
-                }
-            }
+            if (!wide) Strip { controls() }
             Strip {
                 Label("${game.book + 1} / ${books.size}  ${book.title}", 16)
                 Label("${game.count} / ${game.order.size} 块归位", 14, Teal)
             }
             val image = illustration(book, 1536)
-            Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
+            Box(Modifier.heightIn(max = boardHeight).clip(RoundedCornerShape(20.dp))
                 .background(Color(0xFFF1E8CF)).padding(6.dp), Alignment.Center) {
                 if (image == null) {
                     Box(Modifier.fillMaxWidth().aspectRatio(1.4f), Alignment.Center) { Label("正在翻页…") }

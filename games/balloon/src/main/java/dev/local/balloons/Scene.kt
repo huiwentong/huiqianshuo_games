@@ -14,6 +14,7 @@ class Scene(private val game: Round, private val meadow: Bitmap) {
     var sound = true
     var popped = false
     private var scale = 1f
+    private var left = 0f
     private val w get() = game.width
     private val h get() = game.height
     private val cx get() = w/2
@@ -63,11 +64,13 @@ class Scene(private val game: Round, private val meadow: Bitmap) {
 
     fun resize(px: Int, py: Int, density: Float) {
         if (px == 0 || py == 0) return
-        val tablet = px/density >= 600
+        val tablet = min(px,py)/density >= 600
         scale = min(px/(if (tablet) 500f else 400f),py/600f)
         val oldW = w
         val oldH = h
-        game.width = px/scale
+        // The lane width also determines hit radius. Keep a bounded playfield on wide screens.
+        game.width = min(px/scale, if (tablet) 600f else 480f)
+        left = (px - game.width*scale)/2f
         game.height = py/scale
         game.lanes = if (tablet) 5 else 4
         if (game.screen == Screen.HOME) game.reset(true)
@@ -86,7 +89,8 @@ class Scene(private val game: Round, private val meadow: Bitmap) {
     private val panelY get() = cy + 47f
     fun touch(px: Float,py: Float,primary: Boolean): Boolean {
         popped = false
-        val x = px/scale
+        val x = (px-left)/scale
+        if (x !in 0f..w) return false
         val y = py/scale
         fun near(a: Float,b: Float,rx: Float = 29f,ry: Float = 29f) =
             abs(x-a)<rx && abs(y-b)<ry
@@ -678,7 +682,10 @@ class Scene(private val game: Round, private val meadow: Bitmap) {
 
     fun draw(canvas: Canvas) = with(canvas) {
         save()
+        if (left > 0f) drawColor(0xff18557c.toInt())
+        translate(left, 0f)
         scale(scale,scale)
+        clipRect(0f,0f,w,h)
         val home = game.screen == Screen.HOME
         val seam = h - min(w * meadow.height / (2f * meadow.width), h * .54f)
         val half = meadow.height/2

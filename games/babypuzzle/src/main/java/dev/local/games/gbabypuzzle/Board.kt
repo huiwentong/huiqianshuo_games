@@ -55,13 +55,14 @@ internal fun Board(game: Puzzle, image: ImageBitmap, hint: Boolean, hideHint: ()
         }
     }
 
-    BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+    BoxWithConstraints(contentAlignment = Alignment.Center) {
         val density = LocalDensity.current
         val gap = with(density) { 6.dp.roundToPx() }
         val columns = side - 1
         val rows = if (side == 2) 4 else 5
         val available = constraints.maxWidth - gap * (columns + 2)
         val board = minOf(available * rows / (rows + columns), constraints.maxHeight) / side * side
+        if (board <= gap * (rows - 1)) return@BoxWithConstraints
         val cell = board / side
         val tile = (board - gap * (rows - 1)) / rows
         val trayX = board + 2 * gap

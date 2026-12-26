@@ -76,14 +76,16 @@ fun LobbyScreen(games: List<GameEntry>, music: Boolean, sound: Boolean, track: S
                 onNext: () -> Unit, onOpen: (Intent) -> Unit, onMusic: () -> Unit, onSound: () -> Unit) {
     var selectedId by rememberSaveable { mutableStateOf(games.first().info.id) }
     val selected = games.indexOfFirst { it.info.id == selectedId }.coerceAtLeast(0)
-    val context = LocalContext.current
     Box(Modifier.fillMaxSize()) {
         Sky()
         BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding(), contentAlignment = Alignment.TopCenter) {
             val height = maxHeight
             val gap = (height * .017f).coerceIn(6.dp, 20.dp)
-            Column(Modifier.widthIn(max = 520.dp).fillMaxWidth().verticalScroll(rememberScrollState())
-                .heightIn(min = height).padding(horizontal = 16.dp, vertical = gap),
+            val wide = maxWidth >= 640.dp && maxWidth > height
+            val scroll = key(wide) { rememberScrollState() }
+            Column(Modifier.widthIn(max = if (wide) 1100.dp else 560.dp).fillMaxWidth()
+                .verticalScroll(scroll).heightIn(min = height)
+                .padding(horizontal = 16.dp, vertical = gap),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.SpaceBetween) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
@@ -92,41 +94,26 @@ fun LobbyScreen(games: List<GameEntry>, music: Boolean, sound: Boolean, track: S
                     AudioButton("音乐", music, onMusic)
                     AudioButton("音效", sound, onSound)
                 }
-                Label("✧   选择星球   ✧", 22, gold, Modifier.padding(vertical = gap))
-                Poster(games[selected], accents[selected % accents.size],
-                    (height - 540.dp).coerceIn(100.dp, 260.dp), onOpen)
-                BoxWithConstraints(Modifier.fillMaxWidth().padding(top = gap)) {
-                    val columns = if (maxWidth >= 410.dp) 6 else 3
-                    val spacing = if (maxWidth < 360.dp) 4.dp else 8.dp
-                    Column(Modifier.fillMaxWidth().selectableGroup(),
-                        verticalArrangement = Arrangement.spacedBy(spacing)) {
-                        games.indices.chunked(columns).forEach { row ->
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(spacing)) {
-                                row.forEach { i ->
-                                    val game = games[i]
-                                    val shape = RoundedCornerShape(16.dp)
-                                    Column(Modifier.weight(1f).clip(shape)
-                                        .background(if (i == selected) Color(0xFF635298) else glass)
-                                        .border(2.dp, if (i == selected) gold else Color.Transparent, shape)
-                                        .selectable(i == selected, role = Role.RadioButton) { selectedId = game.info.id }
-                                        .padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                                        Image(painterResource(game.info.icon), null, Modifier.size(40.dp))
-                                        Label(game.info.name, if (columns == 6) 11 else 13, if (i == selected) gold else Color.White,
-                                            Modifier.padding(top = 4.dp))
-                                    }
-                                }
-                            }
+                if (wide) {
+                    Row(Modifier.fillMaxWidth().padding(vertical = gap),
+                        horizontalArrangement = Arrangement.spacedBy(20.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.weight(.42f)) {
+                            Poster(games[selected], accents[selected % accents.size],
+                                (height - 360.dp).coerceIn(100.dp, 260.dp), onOpen)
+                        }
+                        Column(Modifier.weight(.58f), horizontalAlignment = Alignment.CenterHorizontally) {
+                            Label("✧   选择星球   ✧", 22, gold)
+                            GamePicker(games, selected, gap) { selectedId = it }
+                            Records(games, onOpen)
                         }
                     }
-                }
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    games.forEach { game ->
-                        game.recordsIntent(context)?.let { records ->
-                            Label("🏆 ${game.info.name}战绩", 14, modifier = Modifier.weight(1f)
-                                .clip(CircleShape).clickable(role = Role.Button) { onOpen(records) }
-                                .padding(vertical = 15.dp))
-                        }
-                    }
+                } else {
+                    Label("✧   选择星球   ✧", 22, gold, Modifier.padding(vertical = gap))
+                    Poster(games[selected], accents[selected % accents.size],
+                        (height - 540.dp).coerceIn(100.dp, 260.dp), onOpen)
+                    GamePicker(games, selected, gap) { selectedId = it }
+                    Records(games, onOpen)
                 }
                 Row(Modifier.fillMaxWidth().background(Color(0xFF41376B), CircleShape)
                     .padding(start = 12.dp, end = 4.dp, top = 3.dp, bottom = 3.dp),
@@ -139,6 +126,48 @@ fun LobbyScreen(games: List<GameEntry>, music: Boolean, sound: Boolean, track: S
                         Label("▶▏", 18, if (music) gold else Color.Gray)
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun GamePicker(games: List<GameEntry>, selected: Int, gap: Dp, select: (String) -> Unit) {
+    BoxWithConstraints(Modifier.fillMaxWidth().padding(top = gap)) {
+        val columns = if (maxWidth < 320.dp) 3 else 4
+        val spacing = if (maxWidth < 360.dp) 4.dp else 8.dp
+        Column(Modifier.fillMaxWidth().selectableGroup(),
+            verticalArrangement = Arrangement.spacedBy(spacing)) {
+            games.indices.chunked(columns).forEach { row ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(spacing)) {
+                    row.forEach { i ->
+                        val game = games[i]
+                        val shape = RoundedCornerShape(16.dp)
+                        Column(Modifier.weight(1f).clip(shape)
+                            .background(if (i == selected) Color(0xFF635298) else glass)
+                            .border(2.dp, if (i == selected) gold else Color.Transparent, shape)
+                            .selectable(i == selected, role = Role.RadioButton) { select(game.info.id) }
+                            .padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                            Image(painterResource(game.info.icon), null, Modifier.size(40.dp))
+                            Label(game.info.name, 12, if (i == selected) gold else Color.White,
+                                Modifier.padding(top = 4.dp))
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Records(games: List<GameEntry>, onOpen: (Intent) -> Unit) {
+    val context = LocalContext.current
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        games.forEach { game ->
+            game.recordsIntent(context)?.let { records ->
+                Label("🏆 ${game.info.name}战绩", 14, modifier = Modifier.weight(1f)
+                    .clip(CircleShape).clickable(role = Role.Button) { onOpen(records) }
+                    .padding(vertical = 15.dp))
             }
         }
     }

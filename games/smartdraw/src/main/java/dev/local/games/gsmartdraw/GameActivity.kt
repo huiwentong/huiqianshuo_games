@@ -71,6 +71,9 @@ class GameActivity : ComponentActivity() {
                     .setPositiveButton("离开") { _, _ -> finish() }.show()
             }
         }
+        root.addOnLayoutChangeListener { _, l, t, r, b, oldL, oldT, oldR, oldB ->
+            if (r-l != oldR-oldL || b-t != oldB-oldT) closeOptions()
+        }
         toolbar()
     }
 

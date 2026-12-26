@@ -64,7 +64,7 @@ internal class Flagship(y: Float) : Cruiser(y, Kind.FLAGSHIP) {
 
 // Coordinates are logical pixels. All timers advance only on simulation ticks (60 Hz).
 internal class Flight(val pilot: Pilot, val height: Float, val level: Int = 1, val carried: Int = 0,
-                      private val rng: Random = Random.Default, private val pixelScale: Float = 1f) {
+                      private val rng: Random = Random.Default, var pixelScale: Float = 1f) {
     var onCue: (Cue) -> Unit = {}
     val plane = Point(180f, height - 106)
     val enemies = mutableListOf<Enemy>()

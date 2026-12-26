@@ -14,6 +14,9 @@ class Paper(context: Context) : View(context) {
     var ink = palette[0]
     private var unit = resources.displayMetrics.density
     private var scale = 1f
+    private var insetX = 0f
+    private var insetY = 0f
+    private var paperInUse = false
     private lateinit var page: Bitmap
     private var savedGeneration = 0
     val generation get() = page.generationId
@@ -41,20 +44,30 @@ class Paper(context: Context) : View(context) {
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         if (w <= 0 || h <= 0) return
         finishGesture()
+        // Keep the bitmap and undo stack in one coordinate space across rotations.
+        if (paperInUse) {
+            scale = max(page.width.toFloat()/w, page.height.toFloat()/h)
+            insetX = (w-page.width/scale)/2
+            insetY = (h-page.height/scale)/2
+            unit = resources.displayMetrics.density * scale
+            return
+        }
         scale = min(1f,sqrt(1_600_000f / w / h))
         unit = resources.displayMetrics.density * scale
         val next = Bitmap.createBitmap(max(1,(w*scale).roundToInt()),max(1,(h*scale).roundToInt()),Bitmap.Config.ARGB_8888)
         next.eraseColor(Color.WHITE)
-        if (::page.isInitialized) Canvas(next).drawBitmap(page,null,Rect(0,0,next.width,next.height),null)
-        val preserveDirty = dirty
         page = next
         history = UndoHistory((24*1024*1024 / page.byteCount).coerceIn(1,24))
-        if (!preserveDirty) savedGeneration = generation
+        savedGeneration = generation
     }
 
     override fun onDraw(canvas: Canvas) {
+        if (!::page.isInitialized) return
         canvas.save()
+        if (insetX > 1 || insetY > 1) canvas.drawColor(0xffcde5e0.toInt())
+        canvas.translate(insetX,insetY)
         canvas.scale(1/scale,1/scale)
+        canvas.clipRect(0,0,page.width,page.height)
         canvas.drawBitmap(page,0f,0f,null)
         previous?.let { old ->
             val fraction = transition.animatedFraction
@@ -74,6 +87,7 @@ class Paper(context: Context) : View(context) {
     }
 
     private fun change(next: Bitmap, animate: Boolean = false, center: PointF? = null) {
+        paperInUse = true
         transition.cancel()
         previous = if (animate) page else null
         reveal = center
@@ -202,10 +216,14 @@ class Paper(context: Context) : View(context) {
         }
     }
 
+    private fun paperX(x: Float) = (x-insetX)*scale
+    private fun paperY(y: Float) = (y-insetY)*scale
+
     private fun down(e: MotionEvent) {
         val i = e.actionIndex
-        val x = e.getX(i)*scale
-        val y = e.getY(i)*scale
+        val x = paperX(e.getX(i))
+        val y = paperY(e.getY(i))
+        if (x < 0 || y < 0 || x >= page.width || y >= page.height) return
         // A second simultaneous finger is never the second tap of a double tap.
         val first = pending?.takeIf {
             e.eventTime-tapTime <= timeout && hypot(x-it.x,y-it.y) < 24*unit
@@ -221,7 +239,7 @@ class Paper(context: Context) : View(context) {
     private fun up(e: MotionEvent) {
         val i = e.actionIndex
         val g = active.remove(e.getPointerId(i)) ?: return
-        g.advance(e.getX(i)*scale,e.getY(i)*scale,true)
+        g.advance(paperX(e.getX(i)),paperY(e.getY(i)),true)
         flushTap()
         when {
             g.moving -> commit(g)
@@ -240,8 +258,8 @@ class Paper(context: Context) : View(context) {
             MotionEvent.ACTION_MOVE -> for (i in 0 until e.pointerCount) {
                 val g = active[e.getPointerId(i)] ?: continue
                 for (j in 0 until e.historySize)
-                    g.advance(e.getHistoricalX(i,j)*scale,e.getHistoricalY(i,j)*scale)
-                g.advance(e.getX(i)*scale,e.getY(i)*scale)
+                    g.advance(paperX(e.getHistoricalX(i,j)),paperY(e.getHistoricalY(i,j)))
+                g.advance(paperX(e.getX(i)),paperY(e.getY(i)))
             }
             MotionEvent.ACTION_POINTER_UP, MotionEvent.ACTION_UP -> up(e)
             MotionEvent.ACTION_CANCEL -> active.clear()

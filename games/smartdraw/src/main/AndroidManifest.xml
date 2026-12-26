@@ -2,6 +2,7 @@
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />
     <application>
         <activity android:name="dev.local.games.gsmartdraw.GameActivity"
-            android:exported="false" android:screenOrientation="portrait" />
+            android:exported="false" android:screenOrientation="user"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout" />
     </application>
 </manifest>

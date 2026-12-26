@@ -93,6 +93,7 @@ class BalloonActivity : ComponentActivity() {
             }
             Canvas(Modifier.fillMaxSize().displayCutoutPadding().onSizeChanged {
                 scene.resize(it.width,it.height,resources.displayMetrics.density)
+                if (round.screen == Screen.PAUSE) syncAudio()
             }.pointerInteropFilter { e ->
                 if (active && (e.actionMasked == MotionEvent.ACTION_DOWN ||
                         e.actionMasked == MotionEvent.ACTION_POINTER_DOWN)) {

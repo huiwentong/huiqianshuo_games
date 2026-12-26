@@ -155,6 +155,7 @@ internal class Cockpit(private val host: GameActivity, private val recordsOnly: 
         val usable = (height-topInset-bottomInset).coerceAtLeast(1)
         field = flight?.height ?: (usable*360f/width).coerceIn(560f,900f)
         scale = min(width/360f, usable/field)
+        flight?.pixelScale = scale
         offset = (width - 360*scale)/2
         if (page == Page.PLAY) advance(checkNotNull(flight))
         canvas.drawColor(0xff080e24.toInt())
