@@ -1,89 +1,134 @@
 package dev.local.balloons.lobby
 
+import android.content.Intent
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Shadow
-import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.local.gameapi.GameEntry
+import kotlin.random.Random
 
-private val ink = Color(0xFF153E65)
-private val pill = RoundedCornerShape(50)
+private val gold = Color(0xFFFFDD79)
+private val ink = Color(0xFF281E50)
+private val glass = Color(0x25FFFFFF)
+private val accents = listOf(Color(0xFFFF97C7), Color(0xFF77FBD0), gold, Color(0xFF89DFFF))
 
 @Composable
-private fun Label(text: String, size: Int, color: Color = ink) {
-    BasicText(text, style = TextStyle(color = color, fontSize = size.sp, fontWeight = FontWeight.Bold))
+private fun Label(text: String, size: Int, color: Color = Color.White, modifier: Modifier = Modifier) {
+    BasicText(text, modifier, style = TextStyle(color = color, fontSize = size.sp,
+        fontWeight = FontWeight.Bold, textAlign = TextAlign.Center))
 }
 
 @Composable
-private fun AudioButton(name: String, enabled: Boolean, toggle: () -> Unit) {
-    Box(Modifier.heightIn(min = 48.dp).clip(pill).clickable(role = Role.Button, onClick = toggle),
-        contentAlignment = Alignment.Center) {
-        Box(Modifier.background(if (enabled) Color.White else Color(0xFFD4F3FA), pill)
-            .padding(horizontal = 16.dp, vertical = 8.dp)) {
-            Label("$name  " + if (enabled) "开" else "关", 15, if (enabled) ink else Color(0xFF486884))
+private fun Sky() {
+    Canvas(Modifier.fillMaxSize()) {
+        drawRect(Brush.verticalGradient(listOf(Color(0xFF13163F), Color(0xFF433783), ink)))
+        val random = Random(73)
+        repeat(120) {
+            val p = Offset(random.nextFloat() * size.width, random.nextFloat() * size.height)
+            val light = Color.White.copy(alpha = .25f + .65f * random.nextFloat())
+            drawCircle(light, (.45f + random.nextFloat()).dp.toPx(), p)
+            if (it % 11 == 0) {
+                val d = 4.dp.toPx()
+                drawLine(light, p - Offset(d, 0f), p + Offset(d, 0f), 1.dp.toPx())
+                drawLine(light, p - Offset(0f, d), p + Offset(0f, d), 1.dp.toPx())
+            }
         }
     }
 }
 
 @Composable
-fun LobbyScreen(games: List<GameEntry>, music: Boolean, sound: Boolean,
-                onMusic: () -> Unit, onSound: () -> Unit) {
-    Box(Modifier.fillMaxSize().background(Color(0xFF1FC7EE))) {
-        Image(painterResource(games.first().info.backdrop), null, Modifier.fillMaxSize(),
-            contentScale = ContentScale.FillBounds)
-        BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding()) {
-            val gap = (maxHeight * .024f).coerceIn(8.dp, 28.dp)
-            val iconSize = (maxHeight * .106f).coerceIn(54.dp, 96.dp)
-            val columns = if (maxWidth < 320.dp || games.size == 1) 1 else 2
-            Column(Modifier.align(Alignment.TopCenter).widthIn(max = 560.dp).fillMaxWidth()
-                .verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 6.dp),
-                horizontalAlignment = Alignment.CenterHorizontally) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+private fun AudioButton(name: String, enabled: Boolean, toggle: () -> Unit) {
+    Box(Modifier.heightIn(min = 48.dp).clip(CircleShape)
+        .clickable(role = Role.Button, onClick = toggle), contentAlignment = Alignment.Center) {
+        Label("$name " + if (enabled) "开" else "关", 14,
+            if (enabled) Color.White else Color(0xFFC6C3DF),
+            Modifier.background(if (enabled) glass else ink, CircleShape)
+                .padding(horizontal = 12.dp, vertical = 9.dp))
+    }
+}
+
+@Composable
+fun LobbyScreen(games: List<GameEntry>, music: Boolean, sound: Boolean, track: String,
+                onNext: () -> Unit, onOpen: (Intent) -> Unit, onMusic: () -> Unit, onSound: () -> Unit) {
+    var selectedId by rememberSaveable { mutableStateOf(games.first().info.id) }
+    val selected = games.indexOfFirst { it.info.id == selectedId }.coerceAtLeast(0)
+    val context = LocalContext.current
+    Box(Modifier.fillMaxSize()) {
+        Sky()
+        BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding(), contentAlignment = Alignment.TopCenter) {
+            val height = maxHeight
+            val gap = (height * .017f).coerceIn(6.dp, 20.dp)
+            Column(Modifier.widthIn(max = 520.dp).fillMaxWidth().verticalScroll(rememberScrollState())
+                .heightIn(min = height).padding(horizontal = 16.dp, vertical = gap),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.SpaceBetween) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Label("✦ 欢乐游戏乐园", 16, modifier = Modifier.weight(1f))
                     AudioButton("音乐", music, onMusic)
                     AudioButton("音效", sound, onSound)
                 }
-                BasicText("游戏大厅", style = TextStyle(color = Color.White, fontSize = 36.sp,
-                    fontWeight = FontWeight.Black, letterSpacing = 3.sp,
-                    shadow = Shadow(Color(0xFF087DB1), Offset(0f, 6f), 3f)))
-                Spacer(Modifier.height(gap))
-                games.chunked(columns).forEachIndexed { index, row ->
-                    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        row.forEachIndexed { offset, game ->
-                            GameCard(game, index * columns + offset, iconSize,
-                                Modifier.weight(1f).fillMaxHeight())
+                Label("✧   选择星球   ✧", 22, gold, Modifier.padding(vertical = gap))
+                Poster(games[selected], accents[selected % accents.size],
+                    (height - 480.dp).coerceIn(110.dp, 260.dp), onOpen)
+                BoxWithConstraints(Modifier.fillMaxWidth().padding(top = gap)) {
+                    val width = ((maxWidth - 24.dp) / 4).coerceAtLeast(74.dp)
+                    Row(Modifier.align(Alignment.Center).horizontalScroll(rememberScrollState()).selectableGroup(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        games.forEachIndexed { i, game ->
+                            val shape = RoundedCornerShape(16.dp)
+                            Column(Modifier.width(width).clip(shape)
+                                .background(if (i == selected) Color(0xFF635298) else glass)
+                                .border(2.dp, if (i == selected) gold else Color.Transparent, shape)
+                                .selectable(i == selected, role = Role.RadioButton) { selectedId = game.info.id }
+                                .padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                                Image(painterResource(game.info.icon), null, Modifier.size(46.dp))
+                                Label(game.info.name, 12, if (i == selected) gold else Color.White,
+                                    Modifier.padding(top = 4.dp))
+                            }
                         }
-                        if (row.size < columns) Spacer(Modifier.weight(1f))
                     }
-                    Spacer(Modifier.height(14.dp))
                 }
-                val context = LocalContext.current
                 games.forEach { game ->
                     game.recordsIntent(context)?.let { records ->
-                        Box(Modifier.shadow(3.dp, pill).background(Color.White, pill)
-                            .clickable(role = Role.Button) { context.startActivity(records) }
-                            .padding(horizontal = 20.dp, vertical = 13.dp)) {
-                            Label("★  ${game.info.name} · 成就与战绩  ›", 15)
-                        }
-                        Spacer(Modifier.height(10.dp))
+                        Label("🏆  ${game.info.name} · 成就与战绩  ›", 14, modifier = Modifier
+                            .clip(CircleShape).clickable(role = Role.Button) { onOpen(records) }
+                            .padding(horizontal = 14.dp, vertical = 15.dp))
+                    }
+                }
+                Row(Modifier.fillMaxWidth().background(Color(0xFF41376B), CircleShape)
+                    .padding(start = 12.dp, end = 4.dp, top = 3.dp, bottom = 3.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Label("♫", 20, gold, Modifier.background(ink, CircleShape).padding(7.dp))
+                    Label(if (music) "随机播放 · $track" else "大厅音乐已关闭", 14, modifier = Modifier.weight(1f))
+                    Box(Modifier.size(48.dp).clip(CircleShape).clickable(enabled = music,
+                        role = Role.Button, onClickLabel = "下一首", onClick = onNext),
+                        contentAlignment = Alignment.Center) {
+                        Label("▶▏", 18, if (music) gold else Color.Gray)
                     }
                 }
             }
@@ -91,29 +136,37 @@ fun LobbyScreen(games: List<GameEntry>, music: Boolean, sound: Boolean,
     }
 }
 
-private val accents = listOf(Color(0xFFC62954), Color(0xFF057957),
-    Color(0xFF773AC1), Color(0xFF175EB3))
-
 @Composable
-private fun GameCard(game: GameEntry, position: Int, iconSize: Dp, modifier: Modifier) {
+private fun Poster(game: GameEntry, accent: Color, artSize: Dp, onOpen: (Intent) -> Unit) {
     val context = LocalContext.current
-    val shape = RoundedCornerShape(24.dp)
-    val accent = accents[position % accents.size]
-    Column(modifier.shadow(5.dp, shape).background(Color.White, shape)
-        .clickable(role = Role.Button, onClickLabel = "进入${game.info.name}") {
-            context.startActivity(game.createIntent(context))
-        }.padding(horizontal = 8.dp, vertical = 12.dp),
+    val shape = RoundedCornerShape(32.dp)
+    Column(Modifier.fillMaxWidth().clip(shape)
+        .background(Brush.verticalGradient(listOf(Color(0xFF514698), Color(0xFF302961))))
+        .border(1.dp, Color(0x60FFFFFF), shape).padding(vertical = 14.dp),
         horizontalAlignment = Alignment.CenterHorizontally) {
-        Image(painterResource(game.info.icon), null, Modifier.size(iconSize)
-            .clip(RoundedCornerShape(20.dp)))
-        Spacer(Modifier.height(6.dp))
-        Label(game.info.name, 20)
-        Spacer(Modifier.height(2.dp))
-        BasicText(game.info.tagline, style = TextStyle(fontSize = 12.sp, color = Color(0xFF486884),
-            textAlign = TextAlign.Center))
-        Spacer(Modifier.height(9.dp))
-        Spacer(Modifier.weight(1f))
-        Box(Modifier.fillMaxWidth(.86f).background(accent, pill).padding(vertical = 7.dp),
-            contentAlignment = Alignment.Center) { Label("▶  开始", 15, Color.White) }
+        Box(Modifier.fillMaxWidth().height(artSize), contentAlignment = Alignment.Center) {
+            Canvas(Modifier.fillMaxSize()) {
+                val radius = minOf(size.width * .45f, size.height * .82f)
+                drawCircle(Brush.radialGradient(listOf(accent.copy(alpha = .55f), Color.Transparent),
+                    center, radius), radius)
+                rotate(-13f) {
+                    drawOval(Color(0x85FFFFFF), center - Offset(radius, radius * .32f),
+                        Size(radius * 2, radius * .64f), style = Stroke(1.dp.toPx()))
+                    drawCircle(gold, 5.dp.toPx(), center + Offset(radius, 0f))
+                    drawCircle(accent, 8.dp.toPx(), center - Offset(radius, 0f))
+                }
+            }
+            Image(painterResource(game.info.icon), null, Modifier.size(artSize * .79f)
+                .clip(RoundedCornerShape(25)))
+        }
+        Label(game.info.name, 25)
+        Label(game.info.tagline, 14, Color(0xFFE5DFFF), Modifier.padding(4.dp))
+        Box(Modifier.padding(top = 8.dp).background(Color(0xFFE49149), CircleShape)
+            .padding(bottom = 4.dp).clip(CircleShape).background(gold)
+            .clickable(role = Role.Button, onClickLabel = "进入${game.info.name}") {
+                onOpen(game.createIntent(context))
+            }.padding(horizontal = 40.dp, vertical = 13.dp)) {
+            Label("▶  开始游戏", 18, ink)
+        }
     }
 }
