@@ -1,0 +1,6 @@
+// Only used with -I until the maintainer registers the module.
+settingsEvaluated { settings ->
+    if (settings.rootProject.name == 'AndroidDev' && !settings.findProject(':games:smartdraw')) {
+        settings.include(':games:smartdraw')
+    }
+}
