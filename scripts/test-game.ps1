@@ -10,6 +10,15 @@ if ($PSBoundParameters.ContainsKey('Id')) {
     if ($Offline) { $flags += '--offline' }
     & "$root\gradlew.bat" -p $root ":games:${Id}:testDebugUnitTest" :app:assembleDebug @flags
     if ($LASTEXITCODE) { throw "Module test or integration build failed: $Id" }
+    # These games ship deterministic Kotlin simulations outside JUnit.
+    $checks = @{
+        snake = 'tests/run.ps1'
+        match3 = 'tests/check.ps1'
+        brick = 'test-rules.ps1'
+    }
+    if ($checks.ContainsKey($Id)) {
+        & (Join-Path "$root/games/$Id" $checks[$Id])
+    }
     if ($Id -ne 'balloon') { return }
 }
 $compiler = Get-ChildItem "$env:GRADLE_USER_HOME\wrapper\dists\gradle-8.11.1-bin" -Recurse -Filter kotlin-compiler-embeddable-*.jar | Select-Object -First 1

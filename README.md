@@ -2,7 +2,14 @@
 
 [多 Agent 与 Worktree 开发流程](docs/WORKTREE.md) · [协作规范](AGENTS.md) · [游戏模板](templates/game-template)
 
-这是一个单 APK 的 Android 游戏大厅，目前仅收录《快乐戳气球》。在大厅点游戏卡片即可进入关卡页，点“我的成就与战绩”直接打开记录。音乐和音效开关在大厅和游戏之间同步。
+一个 APK 内含四款离线游戏。点击大厅卡片进入游戏，气球成就和战绩另有独立入口。大厅音效开关适用于全部游戏，音乐开关控制有背景音乐的游戏。
+
+| 游戏 | 开始游玩 | 本机保存 |
+| --- | --- | --- |
+| [快乐戳气球](games/balloon/README.md) | 点“开始闯关”，收集星星并避开炸弹 | 关卡、成就、战绩 |
+| [贪吃蛇](games/snake/README.md) | 选经典或限时，滑动或按方向键采果 | 模式和各模式最高分 |
+| [消消乐](games/match3/README.md) | 点击或滑动交换相邻宝石，限步达标 | 关卡和最佳成绩 |
+| [打砖块](games/brick/README.md) | 发球后左右拖动挡板，接住道具 | 解锁进度和各关最高分 |
 
 ## 项目结构
 
@@ -10,10 +17,10 @@
 | --- | --- |
 | [app](app/src/main/java/dev/local/balloons) | 唯一应用入口、Compose 大厅和游戏注册表 |
 | [core/game-api](core/game-api/src/main/java/dev/local/gameapi) | GameEntry 接口、展示信息和共享音频设置 |
-| [games/balloon](games/balloon) | 独立 Android Library，包含游戏 Activity、规则、绘制、资源及测试 |
+| [games](games) | 每款游戏独立 Android Library，包含游戏 Activity、规则、绘制、资源及测试 |
 | [scripts](scripts) | 环境、构建、模拟器、桌面预览及测试脚本 |
 
-主应用通过 [GameRegistry](app/src/main/java/dev/local/balloons/registry/GameRegistry.kt) 读取游戏入口。子游戏不依赖主应用。Android 由子游戏的 finish() 返回宿主，旧版内置大厅只在独立桌面预览中显示。关卡存档沿用 audio 文件中的 balloons.profile.v1，应用 ID 保持不变。
+主应用通过 [GameRegistry](app/src/main/java/dev/local/balloons/registry/GameRegistry.kt) 读取游戏入口。子游戏不依赖主应用，通过 finish() 返回大厅。气球存档沿用 audio 文件中的 balloons.profile.v1，应用 ID 保持不变。
 
 ## 构建
 
@@ -50,5 +57,5 @@ adb version
 
 ## 验证与试玩
 
-- 运行 `.\scripts\test-game.ps1` 测试 Kotlin 规则和模拟对局。
+- 运行 `.\scripts\test-game.ps1` 单独模拟气球对局。加上 `-Id snake`、`-Id match3`、`-Id brick` 或 `-Id balloon` 会构建整个应用并运行指定游戏的规则测试。
 - 本机可运行 `.\scripts\play-desktop.ps1` 使用已安装的 Android Studio Layoutlib 试玩。修改代码后先重新构建。桌面版使用鼠标和独立的 `.cache/desktop-profile.txt` 存档，不与 APK 同步。
