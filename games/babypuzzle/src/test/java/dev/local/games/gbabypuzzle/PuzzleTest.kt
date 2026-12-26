@@ -1,0 +1,70 @@
+package dev.local.games.gbabypuzzle
+
+import org.junit.Assert.*
+import org.junit.Test
+
+class PuzzleTest {
+    @Test fun sampleSizesFitTheBoardAndGalleryBudgets() {
+        for (size in listOf(320, 321, 567, 788, 1181, 1280, 1536, 1969, 2363)) {
+            for (limit in listOf(320, 1536)) {
+                val sample = sampleFor(size, limit)
+                assertTrue(sample > 0 && sample.countOneBits() == 1)
+                assertTrue(size / sample in 1..limit)
+                assertTrue(sample == 1 || size / (sample / 2) > limit)
+            }
+        }
+    }
+
+    @Test fun everySpreadCanBeCompletedInEitherMode() {
+        for (book in 0 until 20) for (side in 2..3) {
+            var game = Puzzle.new(book, side)
+            assertEquals((0 until side * side).toList(), game.order.sorted())
+            game.order.forEachIndexed { count, tile ->
+                assertEquals(count, game.count)
+                assertFalse(game.finished)
+                assertFalse(game.locked(tile))
+                game = game.drop(tile, tile)
+                assertTrue(game.locked(tile))
+                assertEquals(game, Puzzle.restore(game.save(), 20))
+            }
+            assertTrue(game.finished)
+            assertEquals(side * side, game.count)
+        }
+    }
+
+    @Test fun wrongOutsideAndLockedDropsDoNotChangeProgress() {
+        val game = Puzzle.new(0, 3).drop(8, 8)
+        for (id in 0..7) {
+            assertSame(game, game.drop(id, -1))
+            assertSame(game, game.drop(id, id + 1))
+            assertSame(game, game.drop(id, 8))
+        }
+        assertSame(game, game.drop(8, 8))
+        assertSame(game, game.drop(-1, -1))
+        assertEquals(1, game.count)
+    }
+
+    @Test fun invalidSaveResetsSafely() {
+        for (value in listOf(null, "", "0|2|0|0,1,2,2", "20|2|0|0,1,2,3",
+            "0|2|-1|0,1,2,3", "0|2|16|0,1,2,3", "0|1|0|0", "0|2|0|a,1,2,3")) {
+            val game = Puzzle.restore(value, 20)
+            assertEquals(0, game.book)
+            assertEquals(2, game.side)
+            assertEquals(0, game.count)
+            assertEquals(listOf(0, 1, 2, 3), game.order.sorted())
+        }
+    }
+
+    @Test fun hitTestingMatchesDrawnGridAtEveryBoundary() {
+        for (side in 2..3) {
+            val size = 121 * side
+            for (x in 0 until size) for (y in 0 until size) {
+                assertEquals(y / 121 * side + x / 121, targetAt(x.toFloat(), y.toFloat(), size, side))
+            }
+            for (edge in listOf(-.1f, size.toFloat(), size + 10f)) {
+                assertEquals(-1, targetAt(edge, 0f, size, side))
+                assertEquals(-1, targetAt(0f, edge, size, side))
+            }
+        }
+    }
+}

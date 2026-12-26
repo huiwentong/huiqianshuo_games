@@ -30,6 +30,5 @@ include(":games:match3")
 include(":games:brick")
 include(":games:skyfighter")
 include(":games:smartdraw")
-// Library only until gameplay is ready.
 include(":games:babypuzzle")
 // game-module-anchor

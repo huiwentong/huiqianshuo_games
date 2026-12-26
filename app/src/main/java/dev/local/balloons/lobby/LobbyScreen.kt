@@ -88,29 +88,33 @@ fun LobbyScreen(games: List<GameEntry>, music: Boolean, sound: Boolean, track: S
                 verticalArrangement = Arrangement.SpaceBetween) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Label("✦ 欢乐游戏乐园", 16, modifier = Modifier.weight(1f))
+                    Label("惠千朔的游戏乐园", 16, modifier = Modifier.weight(1f))
                     AudioButton("音乐", music, onMusic)
                     AudioButton("音效", sound, onSound)
                 }
                 Label("✧   选择星球   ✧", 22, gold, Modifier.padding(vertical = gap))
                 Poster(games[selected], accents[selected % accents.size],
-                    (height - 480.dp).coerceIn(110.dp, 260.dp), onOpen)
+                    (height - 540.dp).coerceIn(100.dp, 260.dp), onOpen)
                 BoxWithConstraints(Modifier.fillMaxWidth().padding(top = gap)) {
-                    val columns = games.size.coerceAtMost(5)
+                    val columns = if (maxWidth >= 410.dp) 6 else 3
                     val spacing = if (maxWidth < 360.dp) 4.dp else 8.dp
-                    val width = ((maxWidth - spacing * (columns - 1)) / columns).coerceAtLeast(58.dp)
-                    Row(Modifier.align(Alignment.Center).horizontalScroll(rememberScrollState()).selectableGroup(),
-                        horizontalArrangement = Arrangement.spacedBy(spacing)) {
-                        games.forEachIndexed { i, game ->
-                            val shape = RoundedCornerShape(16.dp)
-                            Column(Modifier.width(width).clip(shape)
-                                .background(if (i == selected) Color(0xFF635298) else glass)
-                                .border(2.dp, if (i == selected) gold else Color.Transparent, shape)
-                                .selectable(i == selected, role = Role.RadioButton) { selectedId = game.info.id }
-                                .padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                                Image(painterResource(game.info.icon), null, Modifier.size(46.dp))
-                                Label(game.info.name, if (width < 64.dp) 11 else 12, if (i == selected) gold else Color.White,
-                                    Modifier.padding(top = 4.dp))
+                    Column(Modifier.fillMaxWidth().selectableGroup(),
+                        verticalArrangement = Arrangement.spacedBy(spacing)) {
+                        games.indices.chunked(columns).forEach { row ->
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(spacing)) {
+                                row.forEach { i ->
+                                    val game = games[i]
+                                    val shape = RoundedCornerShape(16.dp)
+                                    Column(Modifier.weight(1f).clip(shape)
+                                        .background(if (i == selected) Color(0xFF635298) else glass)
+                                        .border(2.dp, if (i == selected) gold else Color.Transparent, shape)
+                                        .selectable(i == selected, role = Role.RadioButton) { selectedId = game.info.id }
+                                        .padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                                        Image(painterResource(game.info.icon), null, Modifier.size(40.dp))
+                                        Label(game.info.name, if (columns == 6) 11 else 13, if (i == selected) gold else Color.White,
+                                            Modifier.padding(top = 4.dp))
+                                    }
+                                }
                             }
                         }
                     }

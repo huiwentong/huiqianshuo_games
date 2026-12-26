@@ -10,6 +10,7 @@ object GameRegistry {
         dev.local.games.gbrick.Entry,
         dev.local.games.gskyfighter.Entry,
         dev.local.games.gsmartdraw.Entry,
+        dev.local.games.gbabypuzzle.Entry,
         // game-entry-anchor
     ).filter { it.enabled }
 }
