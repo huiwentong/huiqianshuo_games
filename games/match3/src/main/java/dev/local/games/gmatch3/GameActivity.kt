@@ -3,6 +3,7 @@ package dev.local.games.gmatch3
 import android.content.Context
 import android.graphics.*
 import android.media.AudioAttributes
+import android.media.MediaPlayer
 import android.media.SoundPool
 import android.os.Bundle
 import android.os.SystemClock
@@ -16,10 +17,10 @@ import dev.local.gameapi.AudioSettings
 import kotlin.math.*
 
 class GameActivity : ComponentActivity() {
-    private lateinit var play: JewelView
+    private lateinit var play: OrchardView
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        play = JewelView(this) { finish() }
+        play = OrchardView(this) { finish() }
         setContentView(play)
         ViewCompat.setOnApplyWindowInsetsListener(play) { v, insets ->
             val edges = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
@@ -31,13 +32,18 @@ class GameActivity : ComponentActivity() {
         })
     }
 
+    override fun onResume() {
+        super.onResume()
+        play.syncMusic()
+    }
+
     override fun onPause() {
         play.pause()
         super.onPause()
     }
 
     override fun onDestroy() {
-        play.pool.release()
+        play.release()
         super.onDestroy()
     }
 }
@@ -45,17 +51,40 @@ class GameActivity : ComponentActivity() {
 private enum class Mode { PLAY, PAUSE, WON, LOST }
 private enum class Step(val ms: Long) { IDLE(1), SWAP(125), RETURN(125), POP(210), DROP(245) }
 
-private class JewelView(context: Context, private val leave: () -> Unit) : View(context) {
+private class OrchardView(context: Context, private val leave: () -> Unit) : View(context) {
     private val save = context.getSharedPreferences("match3", Context.MODE_PRIVATE)
     private var board = Board(save.getInt("level", 1))
     private var best = save.getInt("best", 0)
     private val settings = AudioSettings(context)
-    val pool = SoundPool.Builder().setMaxStreams(3).setAudioAttributes(
+    private val pool = SoundPool.Builder().setMaxStreams(3).setAudioAttributes(
         AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_GAME).build()).build()
     private val pop = pool.load(context, R.raw.match3_pop, 1)
     private val bell = pool.load(context, R.raw.match3_bell, 1)
     private fun sound(id: Int, rate: Float = 1f) {
         if (settings.sound) pool.play(id,.55f,.55f,1,0,rate)
+    }
+
+    private var music: MediaPlayer? = null
+    private var gardenStart = SystemClock.uptimeMillis()
+
+    fun syncMusic() {
+        if (mode != Mode.PLAY || !settings.music) {
+            music?.pause()
+            return
+        }
+        if (music == null) {
+            music = MediaPlayer.create(context, R.raw.match3_bunny)?.apply {
+                isLooping = true
+                setVolume(.48f, .48f)
+            }
+        }
+        music?.start()
+    }
+
+    fun release() {
+        music?.release()
+        music = null
+        pool.release()
     }
 
     private var mode = Mode.PLAY
@@ -66,7 +95,7 @@ private class JewelView(context: Context, private val leave: () -> Unit) : View(
     private var b = -1
     private var selected = -1
     private var hint: Pair<Int, Int>? = null
-    private var message = "滑动宝石，或点选相邻两颗"
+    private var message = "滑动水果，或点选相邻两颗"
     private var scale = 1f
     private var originX = 0f
     private var originY = 0f
@@ -75,6 +104,7 @@ private class JewelView(context: Context, private val leave: () -> Unit) : View(
 
     fun pause() {
         pool.autoPause()
+        music?.pause()
         if (mode == Mode.PLAY) {
             pausedAt = SystemClock.uptimeMillis()
             mode = Mode.PAUSE
@@ -91,8 +121,11 @@ private class JewelView(context: Context, private val leave: () -> Unit) : View(
     }
 
     private fun resume() {
-        started += SystemClock.uptimeMillis() - pausedAt
+        val delay = SystemClock.uptimeMillis() - pausedAt
+        started += delay
+        gardenStart += delay
         mode = Mode.PLAY
+        syncMusic()
         invalidate()
     }
 
@@ -108,7 +141,7 @@ private class JewelView(context: Context, private val leave: () -> Unit) : View(
     private fun advance() {
         when (step) {
             Step.SWAP -> if (board.move(a,b)) begin(Step.POP) else {
-                message = "需要三个同色相连，再试试"
+                message = "三个相同水果连成一线"
                 begin(Step.RETURN)
             }
             Step.RETURN -> begin(Step.IDLE)
@@ -120,6 +153,10 @@ private class JewelView(context: Context, private val leave: () -> Unit) : View(
                     board.score >= board.goal -> Mode.WON
                     board.moves == 0 -> Mode.LOST
                     else -> Mode.PLAY
+                }
+                if (mode != Mode.PLAY) {
+                    pausedAt = SystemClock.uptimeMillis()
+                    syncMusic()
                 }
                 if (mode == Mode.WON) sound(bell)
                 save.edit().putInt("best",best)
@@ -139,7 +176,7 @@ private class JewelView(context: Context, private val leave: () -> Unit) : View(
             when (y) {
                 in 310f..362f -> if (mode == Mode.PAUSE) resume() else {
                     board = Board(save.getInt("level",1))
-                    mode = Mode.PLAY
+                    resume()
                     message = "达成目标即可过关"
                     selected = -1
                     hint = null
@@ -150,10 +187,10 @@ private class JewelView(context: Context, private val leave: () -> Unit) : View(
         }
         if (y in 0f..64f && x >= 292f) { pause(); return }
         if (step != Step.IDLE) return
-        if (y in 520f..578f && x > 240f) {
+        if (y in 508f..568f && x > 240f) {
             selected = -1
             hint = board.hint()
-            message = "交换金框中的两颗宝石"
+            message = "交换金框中的两个水果"
             return
         }
         val start = index(downX, downY)
@@ -188,78 +225,57 @@ private class JewelView(context: Context, private val leave: () -> Unit) : View(
         typeface = Typeface.DEFAULT_BOLD
         textAlign = Paint.Align.CENTER
     }
-    private val white = Color.WHITE
+    private val orchard = Orchard(resources)
     private val gold = 0xffffdf69.toInt()
-    private val navy = 0xff20174d.toInt()
-    private val plum = 0xff47317a.toInt()
-    private val palette = intArrayOf(0xffff527c.toInt(),0xff1cd5fc.toInt(),0xff6befac.toInt(),
-        0xffffbe3c.toInt(),0xffc78aff.toInt(),0xffff894c.toInt())
-    private val sky = context.getDrawable(R.drawable.match3_backdrop)!!
+    private val cocoa = 0xff51230e.toInt()
+    private val felt = 0xff114447.toInt()
+    private val wood = LinearGradient(0f, 0f, 0f, 48f,
+        0xffffe4ac.toInt(), 0xffeda65e.toInt(), Shader.TileMode.MIRROR)
+
+    private fun Canvas.panel(x: Float, y: Float, w: Float, h: Float) {
+        val r = min(21f,h/2)
+        box(x,y+3,w,h,r,0xff713b1b.toInt())
+        box(x,y,w,h,r,0xffb8672d.toInt())
+        box(x+2,y+2,w-4,h-5,r-2,0xffffedbe.toInt())
+        ink.shader = wood
+        box(x+3,y+4,w-6,h-8,r-3,Color.WHITE)
+        ink.shader = null
+    }
+
     private fun Canvas.box(x: Float,y: Float,w: Float,h: Float,r: Float,color: Int) {
         ink.color = color
         drawRoundRect(x,y,x+w,y+h,r,r,ink)
     }
-    private fun Canvas.title(text: String,x: Float,y: Float,size: Float,color: Int = white) {
+    private fun Canvas.title(text: String,x: Float,y: Float,size: Float,color: Int = cocoa) {
         ink.color = color
         ink.textSize = size
         drawText(text,x,y-(ink.ascent()+ink.descent())/2,ink)
     }
-    private fun polygon(count: Int, radius: Float, inner: Float = radius) = Path().apply {
-        repeat(count) {
-            val angle = it*2*PI/count - PI/2
-            val r = if (it%2 == 0) radius else inner
-            val x = cos(angle).toFloat()*r
-            val y = sin(angle).toFloat()*r
-            if (it == 0) moveTo(x,y) else lineTo(x,y)
-        }
-        close()
-    }
-    private val shapes = arrayOf(
-        Path().apply {
-            moveTo(0f,15f); cubicTo(-28f,-3f,-10f,-22f,0f,-10f)
-            cubicTo(10f,-22f,28f,-3f,0f,15f); close()
-        }, polygon(4,17f),polygon(6,16f),polygon(10,17f,10f),
-        Path().apply { addCircle(0f,0f,14f,Path.Direction.CW) },
-        Path().apply { addRoundRect(-13f,-13f,13f,13f,5f,5f,Path.Direction.CW) }
-    )
-    private fun Canvas.jewel(i: Int, x: Float, y: Float, size: Float) {
+    private fun Canvas.fruit(i: Int, x: Float, y: Float, size: Float) {
         val gem = board.gems[i]
-        val shape = shapes[gem%10]
-        save()
-        translate(x,y)
-        scale(size,size)
-        ink.color = palette[gem%10]
-        drawPath(shape,ink)
-        ink.color = 0x660f0045
-        drawPath(shape,ink)
-        translate(0f,-3f)
-        ink.color = palette[gem%10]
-        drawPath(shape,ink)
-        save()
-        clipPath(shape)
-        ink.color = 0x44ffffff
-        drawOval(-20f,-21f,16f,-1f,ink)
-        ink.color = 0xbbffffff.toInt()
-        drawOval(-8f,-9f,-2f,-5f,ink)
-        restore()
-        if (gem >= CROSS) {
-            ink.color = navy
-            drawCircle(0f,1f,9f,ink)
-            title(if (gem >= PRISM) "★" else "+",0f,1f,17f,gold)
+        orchard.sprite(this, gem%10, x, y, 37f*size)
+        if (gem >= CROSS && size > .1f) {
+            val bx = x + 11*size
+            val by = y + 11*size
+            ink.color = gold
+            drawCircle(bx,by,9f*size,ink)
+            ink.color = cocoa
+            drawCircle(bx,by,8f*size,ink)
+            title(if (gem >= PRISM) "★" else "+",bx,by,14f*size,gold)
         }
-        restore()
     }
 
     private fun cx(i: Int) = 36.5f + i%N*41
     private fun cy(i: Int) = 169.5f + i/N*41
     private fun Canvas.grid(t: Float) {
-        box(9f,141f,342f,345f,21f,0xff100d34.toInt())
+        panel(5f,137f,350f,351f)
+        box(12f,145f,336f,336f,13f,0xff082e32.toInt())
         save()
         clipRect(16f,149f,344f,477f)
         for (i in board.gems.indices) {
             val marked = selected == i || hint?.first == i || hint?.second == i
-            box(cx(i)-19.5f,cy(i)-19.5f,39f,39f,8f,if (marked) gold else plum)
-            if (marked) box(cx(i)-17,cy(i)-17,34f,34f,6f,navy)
+            box(cx(i)-19.5f,cy(i)-19.5f,39f,39f,8f,if (marked) gold else felt)
+            if (marked) box(cx(i)-17,cy(i)-17,34f,34f,6f,felt)
         }
         for (i in board.gems.indices) {
             var x = cx(i)
@@ -273,7 +289,7 @@ private class JewelView(context: Context, private val leave: () -> Unit) : View(
                     y += (cy(j)-y)*p
                 }
                 Step.POP -> if (i in board.hits) {
-                    s = 1-t*t
+                    s = 1-t*t + .13f*sin(PI.toFloat()*t)
                     ink.color = gold
                     for (k in 0..5) {
                         val angle = k*PI/3
@@ -283,7 +299,7 @@ private class JewelView(context: Context, private val leave: () -> Unit) : View(
                 Step.DROP -> y -= board.fall[i]*41*(1-t)*(1-t)
                 Step.IDLE -> Unit
             }
-            jewel(i,x,y,s)
+            fruit(i,x,y,s)
         }
         restore()
     }
@@ -292,47 +308,67 @@ private class JewelView(context: Context, private val leave: () -> Unit) : View(
         val w = width - paddingLeft - paddingRight
         val h = height - paddingTop - paddingBottom
         if (w <= 0 || h <= 0) return@with
-        sky.setBounds(0,0,width,height)
-        sky.draw(this)
+        orchard.background(this)
         scale = min(w/360f,h/602f)
         originX = paddingLeft+(w-360*scale)/2
         originY = paddingTop+(h-602*scale)/2
         save()
         translate(originX,originY)
         scale(scale,scale)
-        fun elapsed() = (if (mode == Mode.PAUSE) pausedAt else SystemClock.uptimeMillis()) - started
-        if (mode == Mode.PLAY && step != Step.IDLE && elapsed() >= step.ms) advance()
-        if (mode == Mode.PLAY && step != Step.IDLE) postInvalidateOnAnimation()
-        title("消消乐",64f,33f,27f)
-        title("第 ${board.level} 关",181f,33f,18f,gold)
-        box(292f,11f,58f,43f,18f,plum)
-        title("暂停",321f,32f,15f)
-        box(10f,65f,340f,66f,18f,navy)
-        title("得分  ${board.score} / ${board.goal}",105f,88f,17f)
-        title("剩余 ${board.moves} 步",277f,88f,17f,gold)
-        box(30f,108f,300f,9f,5f,plum)
-        box(30f,108f,300f*min(1f,board.score.toFloat()/board.goal),9f,5f,gold)
-        grid((elapsed().toFloat()/step.ms).coerceIn(0f,1f))
-        title(message,180f,505f,16f,gold)
-        title("四连造十字  ·  五连清同色",126f,544f,15f)
-        box(249f,523f,98f,43f,21f,gold)
-        title("提示",298f,544f,17f,navy)
-        title("最高分  $best",180f,588f,14f)
+        val now = if (mode == Mode.PLAY) SystemClock.uptimeMillis() else pausedAt
+        if (mode == Mode.PLAY && step != Step.IDLE && now-started >= step.ms) advance()
+        if (mode == Mode.PLAY) {
+            if (step == Step.IDLE) postInvalidateDelayed(50L) else postInvalidateOnAnimation()
+        }
+        val t = ((now-started).toFloat()/step.ms).coerceIn(0f,1f)
+        orchard.breeze(this, (now-gardenStart)/1000f, -originY/scale, (height-originY)/scale)
+        panel(102f,12f,156f,45f)
+        title("第 ${board.level} 关",180f,34f,22f)
+        orchard.sprite(this,8,105f,40f,22f)
+        orchard.sprite(this,8,255f,30f,18f)
+        panel(301f,10f,45f,45f)
+        box(315f,23f,6f,19f,3f,cocoa)
+        box(326f,23f,6f,19f,3f,cocoa)
+
+        panel(8f,69f,344f,66f)
+        val cheer = board.combo > 1 && (step == Step.POP || step == Step.DROP)
+        val hop = if (cheer) 5f*sin(PI.toFloat()*t) else 0f
+        orchard.sprite(this,if (cheer || mode == Mode.WON) 7 else 6,51f,42f-hop,72f)
+        title("得分  ${board.score} / ${board.goal}",112f,92f,16f)
+        box(27f,108f,170f,12f,6f,cocoa)
+        val progress = min(1f,board.score.toFloat()/board.goal)
+        box(29f,110f,166f*progress,8f,4f,0xff91cc25.toInt())
+        box(213f,82f,1.5f,40f,1f,0x5096481e)
+        title("剩余",239f,103f,15f)
+        title(board.moves.toString(),285f,101f,30f,0xffa12e0a.toInt())
+        title("步",323f,103f,16f)
+        grid(t)
+
+        panel(10f,503f,225f,60f)
+        title(message,122f,522f,15f)
+        title("四连造十字  ·  五连清同色",122f,545f,13f)
+        box(246f,516f,104f,46f,23f,0xffad5310.toInt())
+        box(246f,512f,104f,46f,23f,gold)
+        orchard.sprite(this,8,268f,535f,24f)
+        title("提示",311f,535f,19f)
+        panel(102f,570f,156f,29f)
+        title("最高分  $best",180f,584f,14f)
         if (mode != Mode.PLAY) {
-            drawColor(0xba100932.toInt())
-            box(29f,176f,302f,267f,26f,plum)
+            drawColor(0xa013261a.toInt())
+            panel(29f,176f,302f,267f)
+            orchard.sprite(this,if (mode == Mode.WON) 7 else 6,180f,145f,84f)
             title(when(mode) {
                 Mode.WON -> "闯关成功！"
                 Mode.LOST -> "步数用完啦"
                 else -> "游戏暂停"
-            },180f,221f,28f,gold)
+            },180f,221f,28f)
             title("本关 ${board.score} 分   ·   目标 ${board.goal}",180f,271f,17f)
             box(54f,310f,252f,52f,24f,gold)
             title(when(mode) {
                 Mode.WON -> "下一关"
                 Mode.LOST -> "再试一次"
                 else -> "继续游戏"
-            },180f,336f,20f,navy)
+            },180f,336f,20f)
             title("返回大厅",180f,397f,18f)
         }
         restore()

@@ -10,9 +10,9 @@ object Entry : GameEntry {
     override val info = GameInfo(
         id = "match3",
         name = "消消乐",
-        icon = R.drawable.match3_icon,
-        backdrop = R.drawable.match3_backdrop,
-        tagline = "宝石连锁大挑战"
+        icon = R.drawable.match3_rabbit,
+        backdrop = R.drawable.match3_orchard,
+        tagline = "和小兔一起摘水果"
     )
 
     override fun createIntent(context: Context) = Intent(context, GameActivity::class.java)
