@@ -1,7 +1,7 @@
 plugins {
-    id("com.android.application") version "8.9.2"
-    id("org.jetbrains.kotlin.android") version "2.1.20"
-    id("org.jetbrains.kotlin.plugin.compose") version "2.1.20"
+    id("com.android.application")
+    id("org.jetbrains.kotlin.android")
+    id("org.jetbrains.kotlin.plugin.compose")
 }
 
 android {
@@ -10,8 +10,9 @@ android {
     defaultConfig {
         minSdk = 26
         targetSdk = 35
-        versionCode = 3
-        versionName = "3.0"
+        applicationId = "dev.local.balloons"
+        versionCode = 4
+        versionName = "3.1"
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -21,10 +22,8 @@ android {
 }
 
 dependencies {
+    implementation(project(":core:game-api"))
+    implementation(project(":games:balloon"))
     implementation("androidx.activity:activity-compose:1.10.1")
     implementation("androidx.compose.foundation:foundation:1.7.8")
 }
-
-
-
-

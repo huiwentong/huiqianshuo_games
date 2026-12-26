@@ -1,4 +1,19 @@
-# 快乐戳气球 3.0
+# 欢乐游戏乐园
+
+这是一个单 APK 的 Android 游戏大厅，目前仅收录《快乐戳气球》。在大厅点游戏卡片即可进入关卡页，点“我的成就与战绩”直接打开记录。音乐和音效开关在大厅和游戏之间同步。
+
+## 项目结构
+
+| 目录 | 职责 |
+| --- | --- |
+| [app](app/src/main/java/dev/local/balloons) | 唯一应用入口、Compose 大厅和游戏注册表 |
+| [core/game-api](core/game-api/src/main/java/dev/local/gameapi) | GameEntry 接口、展示信息和共享音频设置 |
+| [games/balloon](games/balloon) | 独立 Android Library，包含游戏 Activity、规则、绘制、资源及测试 |
+| [scripts](scripts) | 环境、构建、模拟器、桌面预览及测试脚本 |
+
+主应用通过 [GameRegistry](app/src/main/java/dev/local/balloons/registry/GameRegistry.kt) 读取游戏入口。子游戏不依赖主应用。Android 由子游戏的 finish() 返回宿主，旧版内置大厅只在独立桌面预览中显示。关卡存档沿用 audio 文件中的 balloons.profile.v1，应用 ID 保持不变。
+
+## 构建
 
 在项目根目录打开 PowerShell，执行以下命令。脚本会为当前会话加载本机已有的 JDK 和 Android SDK，Gradle 依赖缓存放在项目的 .cache 目录。
 
@@ -25,39 +40,13 @@ adb version
 
 - JDK 17、Android SDK Platform 35、Build Tools 35.0.0、Platform Tools。
 - Gradle 8.11.1、Android Gradle Plugin 8.9.2、Kotlin 与 Compose 编译器插件 2.1.20。
-- 独立应用 dev.local.balloons，最低 Android 8.0（API 26），目标 API 35。
+- 合集应用 dev.local.balloons，最低 Android 8.0（API 26），目标 API 35。
 - 调试 APK 仅用于测试。未配置正式签名。
 
-## 游戏大厅和无限关卡
+《快乐戳气球》的规则、存档和历史截图见[游戏说明](games/balloon/README.md)。
 
-从大厅选择《快乐戳气球》，确认关卡目标后点“开始闯关”。首次从第 1 关开始，之后从已解锁的最高关开始。超时可重试，暂停时计时停止。退出不会保存未结束的对局。
-
-- 普通气球 1 星、爱心 2 星、星星气球 3 星。彩虹气球给 1 星，并带动附近最多三个非炸弹气球一起计分。
-- 直接点到黑色红叉炸弹会清空本关当前星星，倒计时继续。前 5 关最多同屏 1 枚，之后最多 2 枚。
-- 第 1 关要求 85 秒收集 30 星。每通过一关，下一关固定多 3 星、多 4 秒。目标持续增长。第 100 关为 327 星、481 秒。
-- 设 n 为关卡编号，难度系数 d = (n − 1) / (n + 15)。气球速度倍数为 1 + 0.62d，小鸟速度倍数为 1 + 0.7d，符合生成条件时炸弹概率为 5.5% + 12.5% × d。
-
-## 小鸟故事屋
-
-在“开始闯关”下方点[角色卡片](docs/guide.png)，选择任意小鸟播放普通话故事。所有故事可提前听，点击另一张卡片时会停止当前旁白。音乐、故事与音效均随游戏离线提供。
-
-| 首次出现 | 角色 | 玩法 |
-|---|---|---|
-| 1 | 超级星星小鸟 | 快速随机飞行，点中加 10 星 |
-| 2 | 增时小鸟 | 蓝绿色，常见，点中加 3 秒 |
-| 3 | 坏坏鸟 | 紫色大鸟，点到扣 5 星，最低 0 星 |
-| 4 | 送福小鸟 | 粉色蝴蝶结，速度同星星小鸟，只出现 3.5 秒。点中进入[时停奖励](docs/bonus.png) |
-| 5 | 爆裂小鸟 | 红色，震破所有可见气球，不计分也不引爆炸弹 |
-| 6 | 超级无敌鸟 | 皇冠，快速闪动，每次落点停留 1 秒。每局最多 2 次，点中直接通关，按实际星数记战绩 |
-
-新角色解锁时优先出场。已解锁的小鸟打乱顺序轮流出现，增时小鸟每轮有两个名额。时停奖励持续 5 秒，暂停普通倒计时和气球运动，每批 21 只气球，每只 1 星，点完再补一批。奖励期间达到目标立即通关，暂停游戏会同时冻结奖励倒计时。
-
-## 本机记录
-
-大厅的“我的成就与战绩”显示累计统计和最近 100 局明细，每页 4 局。累计星星按通关或超时时的星数计算。主动重玩、回大厅和中途退出不记战绩。四枚徽章分别要求首次通关、累计 100 星、抓到 5 只鸟、累计 3 次未触碰炸弹通关。Android 使用应用私有存储，卸载或清除应用数据将重置记录。
 
 ## 验证与试玩
 
 - 运行 `.\scripts\test-game.ps1` 测试 Kotlin 规则和模拟对局。
 - 本机可运行 `.\scripts\play-desktop.ps1` 使用已安装的 Android Studio Layoutlib 试玩。修改代码后先重新构建。桌面版使用鼠标和独立的 `.cache/desktop-profile.txt` 存档，不与 APK 同步。
-- [大厅](docs/lobby.png) · [关卡](docs/home.png) · [游戏](docs/play.png) · [暂停](docs/pause.png) · [通关](docs/won.png) · [超时](docs/lost.png) · [示例战绩](docs/records.png) 为本地渲染预览。

@@ -24,5 +24,4 @@ dependencyResolutionManagement {
     }
 }
 rootProject.name = "AndroidDev"
-include(":app")
-
+include(":app", ":core:game-api", ":games:balloon")

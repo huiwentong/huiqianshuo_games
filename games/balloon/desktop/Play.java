@@ -21,7 +21,7 @@ class Play {
      catch(IOException ex) { throw new UncheckedIOException(ex); }
      return kotlin.Unit.INSTANCE;
  });
- Scene s=new Scene(g,BitmapFactory.decodeFile("app/src/main/res/drawable-nodpi/meadow.png"));
+ Scene s=new Scene(g,BitmapFactory.decodeFile("games/balloon/src/main/res/drawable-nodpi/balloon_meadow.png"));
  int h=Math.min(840,java.awt.Toolkit.getDefaultToolkit().getScreenSize().height-140),w=h/2;
  s.resize(w,h,1.3f);
  Bitmap b=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888);

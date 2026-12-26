@@ -1,184 +1,38 @@
 package dev.local.balloons
 
-
-import android.graphics.BitmapFactory
-import android.media.*
 import android.os.Bundle
-import android.view.MotionEvent
-
+import dev.local.gameapi.AudioSettings
 import androidx.activity.ComponentActivity
-import androidx.activity.OnBackPressedCallback
 import androidx.activity.compose.setContent
-import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.layout.*
+import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.*
-import androidx.compose.ui.ExperimentalComposeUiApi
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.nativeCanvas
-import androidx.compose.ui.input.pointer.pointerInteropFilter
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.core.view.WindowCompat
-import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.WindowInsetsControllerCompat
+import dev.local.balloons.lobby.LobbyScreen
+import dev.local.balloons.registry.GameRegistry
 
 class MainActivity : ComponentActivity() {
-    private val round = Round()
-    private lateinit var scene: Scene
-    private val prefs by lazy { getSharedPreferences("audio", MODE_PRIVATE) }
-    private val pool = SoundPool.Builder().setMaxStreams(5).setAudioAttributes(
-        AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_GAME).build()).build()
-    private var music: MediaPlayer? = null
-    private var fever: MediaPlayer? = null
-    private var narration: MediaPlayer? = null
-    private var spoken = 0
-    private val tracks = intArrayOf(R.raw.story0,R.raw.story1,R.raw.story2,R.raw.story3,R.raw.story4,R.raw.story5)
-    private var pop = 0
-    private var win = 0
-    private var active by mutableStateOf(false)
-    private var frame by mutableLongStateOf(0)
-    private var resumed = false
-    private var last = 0L
+    private val audio by lazy { AudioSettings(this) }
+    private var music by mutableStateOf(true)
+    private var sound by mutableStateOf(true)
 
-    private fun advance() {
-        val now = System.nanoTime()
-        val before = round.screen
-        val reward = round.bonus > 0
-        if (last != 0L && active) round.tick((now-last)/1e9f)
-        last = now
-        if (before != round.screen || reward != (round.bonus>0f)) {
-            syncAudio()
-            if (round.screen == Screen.WON) play(win)
-        }
-    }
-
-    @OptIn(ExperimentalComposeUiApi::class)
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        WindowCompat.setDecorFitsSystemWindows(window,false)
-        round.profile.restore(prefs.getString("balloons.profile.v1",null))
-        round.profile.save = { prefs.edit().putString("balloons.profile.v1",it).apply() }
-        scene = Scene(round, BitmapFactory.decodeResource(resources,R.drawable.meadow))
-        scene.music = prefs.getBoolean("music",true)
-        scene.sound = prefs.getBoolean("sound",true)
-        pop = pool.load(this,R.raw.pop,1)
-        win = pool.load(this,R.raw.win,1)
-        music = MediaPlayer.create(this,R.raw.music)?.apply {
-            isLooping = true
-            setVolume(.27f,.27f)
-        }
-        onBackPressedDispatcher.addCallback(this, object: OnBackPressedCallback(true) {
-            override fun handleOnBackPressed() {
-                when (round.screen) {
-                    Screen.LOBBY -> finish()
-                    Screen.GUIDE -> round.menu(Screen.HOME)
-                    Screen.HOME, Screen.RECORDS -> round.menu(Screen.LOBBY)
-                    Screen.PLAY -> round.pause()
-                    Screen.PAUSE -> round.resume()
-                    Screen.WON, Screen.LOST -> round.menu(Screen.LOBBY)
-                }
-                syncAudio()
-                frame++
-            }
-        })
+        enableEdgeToEdge()
         setContent {
-            LaunchedEffect(active) {
-                while (active) {
-                    withFrameNanos { }
-                    advance()
-                    if (round.screen != Screen.PAUSE && round.screen != Screen.RECORDS) frame++
-                }
-            }
-            Canvas(Modifier.fillMaxSize().displayCutoutPadding().onSizeChanged {
-                scene.resize(it.width,it.height,resources.displayMetrics.density)
-            }.pointerInteropFilter { e ->
-                if (active && (e.actionMasked == MotionEvent.ACTION_DOWN ||
-                        e.actionMasked == MotionEvent.ACTION_POINTER_DOWN)) {
-                    val before = round.screen
-                    advance()
-                    if (before != round.screen) { frame++; return@pointerInteropFilter true }
-                    val i = e.actionIndex
-                    val control = scene.touch(e.getX(i),e.getY(i),e.pointerCount == 1)
-                    if (control) {
-                        prefs.edit().putBoolean("music",scene.music).putBoolean("sound",scene.sound).apply()
-                        syncAudio()
-                    }
-                    if (scene.popped) syncAudio()
-                    if (scene.popped) play(pop, when (round.bursts.lastOrNull()?.b?.kind) {
-                        Kind.BOMB -> .56f
-                        Kind.BIRD -> 1.65f
-                        else -> .92f + Math.random().toFloat() * .22f
-                    })
-                    frame++
-                }
-                true
-            }) {
-                if (frame >= 0) scene.draw(drawContext.canvas.nativeCanvas)
-            }
+            LobbyScreen(GameRegistry.games, music, sound,
+                onMusic = {
+                    music = !music
+                    audio.music = music
+                },
+                onSound = {
+                    sound = !sound
+                    audio.sound = sound
+                })
         }
-    }
-
-    private fun play(id: Int, pitch: Float = 1f) {
-        if (active && scene.sound) pool.play(id,.74f,.74f,1,0,pitch)
-    }
-
-    private fun syncAudio() {
-        val playing = active && round.screen != Screen.PAUSE
-        if (round.screen != Screen.GUIDE || !active || spoken != scene.narration) {
-            narration?.release()
-            narration=null
-            if (active && round.screen == Screen.GUIDE && spoken != scene.narration) {
-                spoken = scene.narration
-                narration = MediaPlayer.create(this,tracks[scene.selected])?.apply { start() }
-            }
-        }
-        if (round.bonus<=0) {
-            fever?.release()
-            fever=null
-        } else if (playing && scene.music) {
-            if (fever==null) fever=MediaPlayer.create(this,R.raw.fever)?.apply { setVolume(.43f,.43f) }
-            if (fever?.isPlaying==false && (fever?.currentPosition ?: 0)<4900) fever?.start()
-        } else if (fever?.isPlaying==true) fever?.pause()
-        if (playing && round.bonus<=0 && round.screen!=Screen.GUIDE && scene.music && round.screen != Screen.WON && round.screen != Screen.LOST) { if(music?.isPlaying==false) music?.start() }
-        else if (music?.isPlaying == true) music?.pause()
-        if (!playing || !scene.sound) pool.autoPause()
-    }
-
-    private fun updateActive(focus: Boolean) {
-        if (!::scene.isInitialized || isDestroyed) return
-        if (active) advance()
-        last = System.nanoTime()
-        active = resumed && focus
-        if (!active) round.pause()
-        syncAudio()
-        frame++
     }
 
     override fun onResume() {
         super.onResume()
-        resumed = true
-        updateActive(hasWindowFocus())
-    }
-
-    override fun onWindowFocusChanged(hasFocus: Boolean) {
-        super.onWindowFocusChanged(hasFocus)
-        if (hasFocus) WindowCompat.getInsetsController(window,window.decorView).apply {
-            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-            hide(WindowInsetsCompat.Type.systemBars())
-        }
-        updateActive(hasFocus)
-    }
-
-    override fun onPause() {
-        resumed = false
-        updateActive(false)
-        super.onPause()
-    }
-
-    override fun onDestroy() {
-        fever?.release()
-        narration?.release()
-        music?.release()
-        pool.release()
-        super.onDestroy()
+        music = audio.music
+        sound = audio.sound
     }
 }
