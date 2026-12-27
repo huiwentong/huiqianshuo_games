@@ -61,7 +61,8 @@ class BalloonActivity : ComponentActivity() {
         round.profile.save = { prefs.edit().putString("balloons.profile.v1",it).apply() }
         round.menu(if (intent.getBooleanExtra(BalloonGameEntry.RECORDS, false)) Screen.RECORDS else Screen.HOME)
         scene = Scene(round, BitmapFactory.decodeResource(resources,R.drawable.balloon_meadow),
-            BitmapFactory.decodeResource(resources,R.drawable.balloon_birds))
+            BitmapFactory.decodeResource(resources,R.drawable.balloon_birds),
+            BitmapFactory.decodeResource(resources,R.drawable.balloon_toys))
         val audio = AudioSettings(this)
         scene.music = audio.music
         scene.sound = audio.sound

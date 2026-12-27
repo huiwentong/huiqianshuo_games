@@ -22,7 +22,8 @@ class Play {
      return kotlin.Unit.INSTANCE;
  });
  String artwork="games/balloon/src/main/res/drawable-nodpi/";
- Scene s=new Scene(g,BitmapFactory.decodeFile(artwork+"balloon_meadow.png"),BitmapFactory.decodeFile(artwork+"balloon_birds.png"));
+ Scene s=new Scene(g,BitmapFactory.decodeFile(artwork+"balloon_meadow.png"),BitmapFactory.decodeFile(artwork+"balloon_birds.png"),
+     BitmapFactory.decodeFile(artwork+"balloon_toys.png"));
  int h=Math.min(840,java.awt.Toolkit.getDefaultToolkit().getScreenSize().height-140),w=h/2;
  s.resize(w,h,1.3f);
  Bitmap b=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888);

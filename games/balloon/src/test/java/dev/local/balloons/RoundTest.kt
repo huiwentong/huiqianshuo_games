@@ -81,6 +81,53 @@ fun main() {
     val empty=debut(Kind.BAD)
     empty.catch()
     check(empty.score==0L && empty.bursts.last().message=="小心坏坏鸟！")
+    // A valuable balloon near the player's lane is the first target. Tapping a
+    // different balloon while the warning is visible must not redirect the dive.
+    val block=Round(Random(88))
+    block.profile.wins=2
+    block.reset()
+    block.balls.clear()
+    val safe = Balloon(1,190f,430f,38f,0f,0f,2,Kind.BASIC,true)
+    val prize = Balloon(2,282f,430f,38f,0f,0f,1,Kind.STAR,false)
+    block.balls.addAll(listOf(safe,prize))
+    block.tick(4f)
+    val blocker = checkNotNull(block.bird)
+    check(blocker.kind==Kind.BAD && blocker.r>=safe.r*1.9f)
+    // The balloon continues to sway horizontally after its centre is locked.
+    check(block.badAimX==prize.base && block.badAimY==prize.y)
+    val start = blocker.x
+    block.tick(.3f)
+    check(block.tap(safe.x,safe.y)==Kind.BASIC)
+    val warning = block.badWindup
+    block.pause()
+    block.tick(5f)
+    check(block.badWindup==warning && block.tap(prize.x,prize.y)==null)
+    block.resume()
+    block.tick(.33f)
+    check(blocker.x==start && block.badWindup>0f)
+    repeat(32) { block.tick(.04f) }
+    check(blocker.x==prize.base && blocker.y==prize.y)
+    check(block.score==1L && block.tap(prize.x,prize.y)==Kind.BAD)
+    check(block.score==0L && block.bursts.last().message=="星星 −1")
+    check(block.tap(prize.x,prize.y)==Kind.STAR && block.score==3L)
+    for(lanes in 4..5) {
+        val avoid=Round(Random(lanes))
+        avoid.lanes=lanes
+        avoid.width=lanes*100f
+        avoid.height=if(lanes==4) 800f else 660f
+        avoid.profile.wins=2
+        avoid.reset()
+        var warnings=0
+        repeat(250) {
+            val wasAiming=avoid.badWindup>0f
+            avoid.tick(.05f)
+            avoid.bird?.let { b ->
+                if (!wasAiming && avoid.badWindup>0f) warnings++
+                check(b.x in b.r..avoid.width-b.r && b.y in 79f+b.r..avoid.height-b.r)
+            }
+        }
+        check(warnings>=2 && avoid.bird==null && avoid.badWindup==0f && avoid.score==0L)
+    }
     val blast=debut(Kind.BURST)
     blast.catch()
     check(blast.score==0L && blast.bombs==0 && blast.balls.none{it.y+it.r>=0 && it.y-it.r<=blast.height})

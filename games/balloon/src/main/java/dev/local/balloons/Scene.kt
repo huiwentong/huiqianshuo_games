@@ -9,7 +9,8 @@ private val colors = intArrayOf(0xffff4269.toInt(),0xffffc21f.toInt(),0xff368aff
     0xff20ce89.toInt(),0xffa468fa.toInt(),0xffff71bd.toInt())
 private val rainbow = intArrayOf(colors[0],colors[1],colors[3],colors[2],colors[4])
 
-class Scene(private val game: Round, private val meadow: Bitmap, atlas: Bitmap) {
+class Scene(private val game: Round, private val meadow: Bitmap, atlas: Bitmap, toys: Bitmap) {
+    private val toys = ToyArt(toys)
     private val birds = BirdArt(atlas)
     var music = true
     var sound = true
@@ -46,17 +47,13 @@ class Scene(private val game: Round, private val meadow: Bitmap, atlas: Bitmap) 
         cubicTo(.65f,-1.5f,2f,-.5f,0f,1f)
         close()
     }
-    private val oval = Path().apply {
-        moveTo(0f,1.16f)
-        cubicTo(-.95f,1.1f,-1.7f,-1.15f,0f,-1.15f)
-        cubicTo(1.7f,-1.15f,.95f,1.1f,0f,1.16f)
-    }
-    private val gradients = colors.map { color ->
-        RadialGradient(-.30f,-.56f,1.85f,intArrayOf(blend(color,WHITE,.46f),color,
-            blend(color,0xff760747.toInt(),.31f),color),floatArrayOf(0f,.52f,.85f,1f),Shader.TileMode.CLAMP)
-    }
-    private val stripes = LinearGradient(-.6f,-.8f,.65f,.8f,rainbow,null,Shader.TileMode.CLAMP)
-    private val buttonFill = LinearGradient(0f,-32f,0f,32f,0xff9de947.toInt(),0xff20bd60.toInt(),Shader.TileMode.CLAMP)
+    private val buttonFill = LinearGradient(0f,-32f,0f,32f,
+        intArrayOf(0xffa0ef55.toInt(),0xff48d04f.toInt(),0xff13ad73.toInt()),null,Shader.TileMode.CLAMP)
+    private val buttonBlue = LinearGradient(0f,-23f,0f,23f,0xff42b4ec.toInt(),0xff1b76c2.toInt(),Shader.TileMode.CLAMP)
+    private val gleam = RadialGradient(0f,0f,1f,intArrayOf(0xfafffded.toInt(),0xb6ffffff.toInt(),0x00ffffff),
+        floatArrayOf(0f,.5f,1f),Shader.TileMode.CLAMP)
+    private val guideTints = intArrayOf(0xfffff0c4.toInt(),0xffd2f7ef.toInt(),0xfff0e3fc.toInt(),
+        0xffffdfeb.toInt(),0xffffe4d8.toInt(),0xffdceeff.toInt())
 
     private fun blend(a: Int,b: Int,f: Float) = Color.rgb(
         (Color.red(a)*(1-f)+Color.red(b)*f).toInt(),
@@ -156,41 +153,44 @@ class Scene(private val game: Round, private val meadow: Bitmap, atlas: Bitmap) 
         drawText(s,x,y-(paint.ascent()+paint.descent())/2,fill(color,stroke))
     }
 
-    private fun Canvas.badge(x: Float,y: Float,r: Float, color: Int = 0xffffcf25.toInt()) {
-        save()
-        translate(x,y)
-        scale(r,r)
-        drawPath(star,fill(WHITE,.22f))
-        drawPath(star,fill(0xfff59114.toInt(),.09f))
-        drawPath(star,fill(color))
-        drawCircle(-.16f,-.27f,.12f,fill(0xaaffffff.toInt()))
-        restore()
-    }
+    private fun Canvas.badge(x: Float,y: Float,r: Float,earned: Boolean = true) =
+        toys.star(this,x,y,r,scale,earned)
 
     private val charcoal = 0xff283451.toInt()
-    private val bombShade = RadialGradient(-.3f,-.6f,1.6f,0xff69749b.toInt(),0xff15192e.toInt(),Shader.TileMode.CLAMP)
-    private fun Canvas.bomb(x:Float,y:Float,r:Float) {
-        save()
-        translate(x,y)
-        scale(r,r)
-        path.rewind()
-        path.moveTo(0f,-.92f)
-        path.quadTo(.09f,-1.53f,.55f,-1.32f)
-        drawPath(path,fill(charcoal,.1f))
-        drawCircle(.56f,-1.31f,.19f,fill(colors[1]))
-        drawCircle(.56f,-1.31f,.10f,fill(WHITE))
-        drawRoundRect(-.24f,-1.12f,.24f,-.8f,.06f,.06f,fill(charcoal))
-        drawCircle(0f,0f,1f,fill(WHITE,.09f))
-        fill(charcoal).shader=bombShade
-        drawCircle(0f,0f,1f,paint)
-        drawArc(-.82f,-.82f,.82f,.82f,202f,36f,false,fill(0xaaffffff.toInt(),.09f))
-        drawCircle(0f,0f,.62f,fill(0xfffc5054.toInt()))
-        for (i in -1..1 step 2) drawLine(-.26f,i*.26f,.26f,-i*.26f,fill(WHITE,.17f))
-        restore()
-    }
 
     private fun Canvas.bird(x: Float, y: Float, r: Float, kind: Kind) {
         birds.draw(this, kind, x, y, r, t, r * scale)
+    }
+
+    private fun Canvas.flyingBird(b: Balloon) {
+        if (b.kind==Kind.BAD && game.badWindup>0f) {
+            // Only the bird itself costs stars. The dashed path is safe to tap.
+            val dx = game.badAimX-b.x
+            val dy = game.badAimY-b.y
+            val distance = hypot(dx,dy)
+            val n = (distance/16).toInt()
+            val ring = 19+22*game.badWindup
+            for (i in 0 until n) {
+                val f = (i+(t*3)%1)/n
+                if ((1f-f)*distance < ring+7f) break
+                drawCircle(b.x+dx*f,b.y+dy*f,5f,fill(0xcaffffff.toInt()))
+                drawCircle(b.x+dx*f,b.y+dy*f,3.4f,fill(0xff9740be.toInt()))
+            }
+            drawCircle(game.badAimX,game.badAimY,ring,fill(0xcaffffff.toInt(),6f))
+            drawCircle(game.badAimX,game.badAimY,ring,fill(0xff9740be.toInt(),3f))
+            label("!",game.badAimX,game.badAimY,24f,WHITE,5f)
+            label("!",game.badAimX,game.badAimY,24f,0xff762499.toInt())
+        }
+        if (b.kind==Kind.FLASH && game.blink>0)
+            drawCircle(b.x,b.y,35+game.blink*150,fill(WHITE,3f))
+        save()
+        translate(b.x,b.y)
+        val size = b.r*(if (b.kind==Kind.FLASH) 1.95f else 1.55f)
+        scale(size,size)
+        fill(WHITE).shader = gleam
+        drawCircle(0f,0f,1f,paint)
+        restore()
+        bird(b.x,b.y,b.r,b.kind)
     }
 
     var selected = 0
@@ -203,10 +203,19 @@ class Scene(private val game: Round, private val meadow: Bitmap, atlas: Bitmap) 
         drawColor(0x66134272)
         card(cx,cy,187f,287f)
         label("小鸟故事屋",cx,cy-254,26f,ink)
+        for (side in -1..1 step 2) badge(cx+side*93,cy-256,13f)
         for ((i,c) in cards.withIndex()) {
             val x=guideX(i)
             val y=guideY(i)
-            drawRoundRect(x-55,y-48,x+55,y+48,16f,16f,fill(if(selected==i) 0xffffe9ad.toInt() else 0xffe0f6ff.toInt()))
+            val active = selected == i
+            val shade = if (active) 0xffffb434.toInt() else blend(guideTints[i],ink,.12f)
+            drawRoundRect(x-55,y-47,x+55,y+49,16f,16f,fill(shade))
+            drawRoundRect(x-54,y-47,x+54,y+46,16f,16f,fill(guideTints[i]))
+            if (active) {
+                drawRoundRect(x-54,y-47,x+54,y+46,16f,16f,fill(shade,3f))
+                badge(x+39,y-32,10f)
+            }
+            drawOval(x-18,y+4,x+18,y+10,fill(0x1b633447))
             bird(x,y-17,23f,c.kind)
             label(c.title,x,y+19,14f,ink)
             label(if (game.profile.unlocked>=c.unlock) "已解锁" else "第 ${c.unlock} 关",x,y+36,12f,ink)
@@ -227,17 +236,16 @@ class Scene(private val game: Round, private val meadow: Bitmap, atlas: Bitmap) 
             }
         }
         paragraph(c.story,cy+44,ink)
-        drawRoundRect(cx-169,cy+113,cx+169,cy+202,16f,16f,fill(0xfffff5dc.toInt()))
+        drawRoundRect(cx-169,cy+113,cx+169,cy+202,16f,16f,fill(0xffffefcd.toInt()))
         paragraph(c.rule,cy+136,0xff8e4817.toInt())
         for(i in -1..1 step 2) {
             val x=cx+i*84
-            drawRoundRect(x-75,cy+216,x+75,cy+267,24f,24f,fill(if(i<0) ink else 0xff09885f.toInt()))
-            label(if(i<0) "返回" else "再听一次",x,cy+241,19f,WHITE)
+            pill(x,cy+241,75f,if(i<0) "返回" else "再听一次",i>0)
         }
     }
 
-    private val aurora=RadialGradient(0f,0f,1f,intArrayOf(0xff2261af.toInt(),
-        0xff542c95.toInt(),0xff101639.toInt()),null,Shader.TileMode.CLAMP)
+    private val aurora=RadialGradient(0f,0f,1f,intArrayOf(0xff22b8ec.toInt(),
+        0xff4359ca.toInt(),0xff43247a.toInt()),null,Shader.TileMode.CLAMP)
     private val halo=RadialGradient(0f,0f,1f,intArrayOf(0x002efaff,0x1128cdff,0x77adefff,0xfadfffff.toInt()),
         floatArrayOf(0f,.76f,.96f,1f),Shader.TileMode.CLAMP)
     private val glints=rainbow.map { c ->
@@ -265,12 +273,11 @@ class Scene(private val game: Round, private val meadow: Bitmap, atlas: Bitmap) 
                     fill(if(i%2==0) 0x1652e9ff else 0x1cf4abff,3f+6f*sin(t+i).let { abs(it) }))
             }
         }
-        repeat(182) { i ->
+        repeat(90) { i ->
             val a=i*2.4f+t*(.2f+i%5*.07f)
             val d=if(active) ((t*.32f+i*.067f)%1)*h*.68f else radius*(1+f*(i%9+1)*.11f)
             val x=cx+cos(a)*d
             val py=y+sin(a)*d
-            val color=rainbow[i%5]
             val size=if(active) 1f else 1-f
             if(i%3==0) {
                 save()
@@ -281,8 +288,12 @@ class Scene(private val game: Round, private val meadow: Bitmap, atlas: Bitmap) 
                 drawCircle(0f,0f,1f,paint)
                 restore()
             }
-            if(i%6==0) drawCircle(x,py,4*size,fill(WHITE))
-            else drawLine(x,py,x+cos(a)*14,py+sin(a)*14,fill(color,2.8f*size+.1f))
+            if(i%6==0) drawCircle(x,py,3*size,fill(WHITE))
+            else if (i%3==1) {
+                val arm = size*(3+i%5)
+                drawLine(x-arm,py,x+arm,py,fill(0xb0ffffff.toInt(),1.5f))
+                drawLine(x,py-arm,x,py+arm,paint)
+            }
         }
         val r=radius*(if(active) .3f+f*.7f else 1+f*.5f)
         if(active) {
@@ -300,7 +311,7 @@ class Scene(private val game: Round, private val meadow: Bitmap, atlas: Bitmap) 
             for(b in game.treats) {
                 save()
                 translate(game.tx(b)-b.x,game.ty(b)-b.y)
-                balloon(b)
+                toys.balloon(this,b,t,scale,bonus=true)
                 restore()
             }
             label("时停奖励  ·  ${ceil(game.bonus).toInt()} 秒",cx,if(h<660f) 90f else 105f,21f,WHITE)
@@ -316,9 +327,27 @@ class Scene(private val game: Round, private val meadow: Bitmap, atlas: Bitmap) 
     private val pages get() = max(1,(game.profile.history.size + 3)/4)
     private val date = java.text.SimpleDateFormat("MM/dd HH:mm",java.util.Locale.CHINA)
     private fun Canvas.card(x:Float,y:Float,halfW:Float,halfH:Float) {
-        drawRoundRect(x-halfW,y-halfH+6,x+halfW,y+halfH+6,30f,30f,fill(0x33256699))
-        drawRoundRect(x-halfW,y-halfH,x+halfW,y+halfH,30f,30f,fill(0xfaffffff.toInt()))
+        val r = min(halfH,30f)
+        drawRoundRect(x-halfW,y-halfH+6,x+halfW,y+halfH+6,r,r,fill(0x30255982))
+        drawRoundRect(x-halfW,y-halfH+3,x+halfW,y+halfH+3,r,r,fill(0xffbcdfef.toInt()))
+        drawRoundRect(x-halfW,y-halfH,x+halfW,y+halfH,r,r,fill(WHITE))
+        drawRoundRect(x-halfW+3,y-halfH+3,x+halfW-3,y+halfH-3,r-3,r-3,
+            fill(if (halfH>60f) 0xfffffcf1.toInt() else 0xfff6fcff.toInt()))
     }
+
+    private fun Canvas.pill(x:Float,y:Float,half:Float,caption:String,green:Boolean=false) {
+        save()
+        translate(x,y)
+        val edge = if (green) 0xff07864d.toInt() else 0xff125f9b.toInt()
+        drawRoundRect(-half,-23f,half,26f,24f,24f,fill(edge))
+        fill(WHITE).shader = if (green) buttonFill else buttonBlue
+        drawRoundRect(-half,-24f,half,21f,23f,23f,paint)
+        drawRoundRect(-half+18,-21f,half-18,-18f,2f,2f,fill(0x7affffff))
+        label(caption,0f,.8f,19f,edge,2f)
+        label(caption,0f,-1f,19f,WHITE)
+        restore()
+    }
+
     private fun Canvas.lobby() {
         val y=lobbyY
         label("游戏大厅",cx,y-142,39f,WHITE,9f)
@@ -335,9 +364,7 @@ class Scene(private val game: Round, private val meadow: Bitmap, atlas: Bitmap) 
         restore()
         label("快乐戳气球",cx+50,y-44,27f,ink)
         label("无限闯关  ·  第 ${game.profile.unlocked} 关",cx+50,y-7,if (game.profile.unlocked>=10000) 13f else 16f,ink)
-        drawRoundRect(cx-30,y+17,cx+131,y+64,23f,23f,fill(0xff13945c.toInt()))
-        drawRoundRect(cx-30,y+14,cx+131,y+59,23f,23f,fill(0xff28bc71.toInt()))
-        label("进入游戏",cx+50,y+36,21f,WHITE)
+        pill(cx+50,y+36,81f,"进入游戏",true)
         card(cx,recordY,146f,30f)
         badge(cx-104,recordY,17f)
         label("我的成就与战绩",cx+16,recordY,21f,ink)
@@ -357,7 +384,7 @@ class Scene(private val game: Round, private val meadow: Bitmap, atlas: Bitmap) 
         val counts=listOf("${p.wins}/1关","${p.stars}/100星","${p.birds}/5只","${p.clean}/3关")
         medals.forEachIndexed { i, (name,earned) ->
             val x=cx+(i-1.5f)*85
-            badge(x,cy-133,24f,if(earned) colors[1] else 0xffc7d2df.toInt())
+            badge(x,cy-133,24f,earned)
             label(name,x,cy-93,15f,ink)
             label(if (earned) "已获得" else counts[i],x,cy-72,13f,if(earned) 0xff078755.toInt() else ink)
         }
@@ -373,65 +400,10 @@ class Scene(private val game: Round, private val meadow: Bitmap, atlas: Bitmap) 
         }
         if(page>0) label("上一页",cx-118,historyY,17f,ink)
         if(page+1<pages) label("下一页",cx+118,historyY,17f,ink)
-        drawRoundRect(cx-63,historyY-23,cx+63,historyY+23,22f,22f,fill(ink))
-        label("回大厅",cx,historyY,19f,WHITE)
+        pill(cx,historyY,63f,"回大厅")
     }
 
-    private fun Canvas.balloon(b: Balloon) {
-        if (b.kind == Kind.BOMB) {
-            drawLine(b.x,b.y+b.r,b.x+sin(t*3)*7,b.y+2*b.r,fill(WHITE,2f))
-            bomb(b.x,b.y,b.r)
-            return
-        }
-        save()
-        translate(b.x,b.y)
-        rotate(sin(t*1.55f+b.phase)*6f)
-        scale(b.r,b.r)
-        val sway = sin(t*3+b.phase)*.32f
-        val kind = b.kind
-        val end = if (kind == Kind.HEART) .94f else 1.14f
-        path.rewind()
-        path.moveTo(0f,end)
-        path.cubicTo(sway-.3f,1.6f,.4f,1.92f,sway,2.55f)
-        drawPath(path,fill(0xdfffffff.toInt(),.037f))
-        val index = when (kind) {
-            Kind.HEART -> 0
-            Kind.STAR -> 1
-            else -> b.color
-        }
-        path.rewind()
-        path.moveTo(0f,end-.1f)
-        path.lineTo(.14f,end+.17f)
-        path.lineTo(-.14f,end+.17f)
-        path.close()
-        drawPath(path,fill(colors[index]))
-        val body = if (kind == Kind.HEART) heart else oval
-        drawPath(body,fill(0xc4ffffff.toInt(),.055f))
-        fill(WHITE).shader = if (kind == Kind.RAINBOW) stripes else gradients[index]
-        drawPath(body,paint)
-        if (kind == Kind.STAR) badge(0f,-.05f,.63f)
-        else if (b.smile || kind != Kind.BASIC) {
-            for (sign in -1..1 step 2) {
-                val x = sign*.32f
-                drawOval(x-.083f,-.095f,x+.083f,.125f,fill(0xff492137.toInt()))
-                drawCircle(x-.02f,-.04f,.029f,fill(WHITE))
-                drawOval(x*1.43f-.135f,.16f,x*1.43f+.135f,.29f,fill(0x87ff4672.toInt()))
-            }
-            drawArc(-.145f,.02f,.145f,.29f,14f,152f,false,fill(0xff492137.toInt(),.055f))
-        }
-        if (kind != Kind.HEART) {
-            drawArc(-.76f,-.92f,.58f,.56f,204f,36f,false,fill(0xeaffffff.toInt(),.14f))
-            drawCircle(-.23f,-.91f,.058f,fill(WHITE))
-            drawArc(-.74f,-.85f,.74f,.9f,33f,30f,false,fill(0x65ffffff,.053f))
-        } else drawCircle(-.56f,-.57f,.112f,fill(0xddffffff.toInt()))
-        restore()
-    }
-
-    private val bolt = Path().apply {
-        moveTo(-.05f,-1f); lineTo(.61f,-1f); lineTo(.12f,-.14f)
-        lineTo(.58f,-.14f); lineTo(-.45f,1f); lineTo(-.15f,.14f)
-        lineTo(-.65f,.14f); close()
-    }
+    private fun Canvas.balloon(b: Balloon) = toys.balloon(this,b,t,scale,bonus=false)
 
     private fun Canvas.birdHit(b: Balloon, message: String, p: Float) {
         val color = when (b.kind) {
@@ -451,18 +423,9 @@ class Scene(private val game: Round, private val meadow: Bitmap, atlas: Bitmap) 
         drawCircle(0f,0f,radius,fill(tint,6f*fade+.1f))
         when (b.kind) {
             Kind.CLOCK -> {
-                // Sweep the minute hand through three glowing ticks.
-                val r = 38f + ease * 16
-                val white = Color.argb((255*fade).toInt(),255,255,255)
-                drawCircle(0f,0f,r,fill(tint))
-                drawCircle(0f,0f,r,fill(white,3f))
-                repeat(12) {
-                    drawLine(0f,-r*.84f,0f,-r*.93f,fill(white,2f))
-                    rotate(30f)
-                }
-                drawLine(0f,0f,-r*.4f,-r*.22f,fill(white,5f))
-                rotate(ease * 90)
-                drawLine(0f,0f,0f,-r*.72f,fill(white,4f))
+                val r = 33f + ease*12
+                drawArc(-r,-r,r,r,-90f,ease*270f,false,fill(tint,6f))
+                toys.watch(this,0f,0f,r*fade*.81f,scale)
             }
             Kind.BURST -> {
                 drawCircle(0f,0f,radius*1.7f,fill(tint,10f*fade+.1f))
@@ -495,16 +458,9 @@ class Scene(private val game: Round, private val meadow: Bitmap, atlas: Bitmap) 
                     }
                     save()
                     translate(x,y)
-                    val size = (if (b.kind==Kind.FLASH) 24f else 13f)*fade
-                    scale(size,size)
+                    val size = (if (b.kind==Kind.FLASH) 23f else 14f)*fade
                     rotate(if (b.kind==Kind.FLASH) 60f*i else 26f*sin(a))
-                    val shape = when (b.kind) {
-                        Kind.LUCK -> heart
-                        Kind.FLASH -> bolt
-                        else -> star
-                    }
-                    drawPath(shape,fill(WHITE,.24f))
-                    drawPath(shape,fill(if (b.kind==Kind.FLASH) colors[1] else color))
+                    toys.particle(this,b.kind,size,scale)
                     restore()
                 }
             }
@@ -513,14 +469,16 @@ class Scene(private val game: Round, private val meadow: Bitmap, atlas: Bitmap) 
         // Keep the text clear of the score bar and the time-stop targets.
         val half = 20f + 9f * message.length
         val x = b.x.coerceIn(half+4,w-half-4)
-        val y = if (b.kind == Kind.LUCK) h-72f else (b.y-34-35*ease).coerceAtLeast(104f)
+        val y = if (b.kind == Kind.LUCK) h-72f else (b.y-47-42*ease).coerceAtLeast(104f)
         save()
         translate(x,y)
         val size = min(1f, 6f*(1f-p)) * (1f-.22f*(1f-6f*p).coerceAtLeast(0f))
         scale(size,size)
-        drawRoundRect(-half,-21f,half,21f,21f,21f,fill(charcoal))
-        drawRoundRect(-half,-21f,half,21f,21f,21f,fill(color,3f))
-        label(message,0f,0f,18f,WHITE)
+        drawRoundRect(-half,-17f,half,25f,21f,21f,fill(0x33163b65))
+        drawRoundRect(-half,-21f,half,21f,21f,21f,fill(WHITE))
+        drawRoundRect(-half+2,-19f,half-2,19f,19f,19f,fill(blend(color,WHITE,.83f)))
+        drawRoundRect(-half+2,-19f,half-2,19f,19f,19f,fill(color,2f))
+        label(message,0f,0f,18f,charcoal)
         restore()
     }
 
@@ -559,15 +517,18 @@ class Scene(private val game: Round, private val meadow: Bitmap, atlas: Bitmap) 
         } else if (game.screen != Screen.HOME) {
             val f = p*p
             badge(b.x+(39-b.x)*f,b.y+(44-b.y)*f-54*sin(PI*p).toFloat(),22-10*f)
-            if (a<1) label("+${b.kind.stars}",b.x,b.y-30*a,26f,WHITE)
+            if (a<1) {
+                val text = "+${b.kind.stars}"
+                label(text,b.x,b.y-30*a,24f,ink,4f)
+                label(text,b.x,b.y-30*a,24f,WHITE)
+            }
         }
     }
 
     private fun Canvas.icon(x: Float,y: Float,kind: String,on: Boolean = true) {
         save()
         translate(x,y)
-        drawCircle(0f,3f,25f,fill(0x55457095))
-        drawCircle(0f,0f,25f,fill(WHITE))
+        card(0f,0f,25f,25f)
         val c = if (on) ink else 0xff8cacc2.toInt()
         when (kind) {
             "pause" -> for (i in -1..1 step 2) drawLine(i*6f,-9f,i*6f,9f,fill(c,7f))
@@ -649,26 +610,30 @@ class Scene(private val game: Round, private val meadow: Bitmap, atlas: Bitmap) 
         bird(cx-102,startY+84,22f,Kind.LUCK)
         label("角色卡片 · 听故事",cx+19,startY+83,20f,ink)
         card(cx,startY+149,140f,21f)
-        bomb(cx-111,startY+151,12f)
+        toys.bomb(this,cx-111,startY+151,13f,scale)
         val unlock=cards.last { it.unlock<=game.level }
         label("炸弹清零 · ${unlock.title}已解锁",cx+13,startY+149,15f,ink)
-        drawRoundRect(cx-55,23f,cx+55,63f,20f,20f,fill(WHITE))
+        card(cx,43f,55f,20f)
         label("回大厅",cx,43f,18f,ink)
         icon(40f,43f,"music",music)
         icon(w-40,43f,"sound",sound)
     }
 
     private fun Canvas.hud() {
-        drawRoundRect(14f,18f,186f,69f,26f,26f,fill(0xeeffffff.toInt()))
+        card(100f,43f,86f,25f)
         val pulse = game.bursts.maxOfOrNull { max(0f,it.age-.62f) } ?: 0f
         badge(42f,43f,20f+pulse*24)
         label("${game.score} / ${game.goal}",116f,36f,if(game.goal>=1000) 13f else 19f,ink)
         drawRoundRect(71f,52f,161f,60f,4f,4f,fill(0xffcde6ef.toInt()))
         if (game.score>0) drawRoundRect(71f,52f,71f+game.score*90f/game.goal,60f,4f,4f,fill(colors[1]))
-        val mid = (w+114)/2
-        drawRoundRect(192f,18f,w-73,69f,22f,22f,fill(WHITE))
-        label("第 ${game.level} 关",mid,32f,if (game.level>=10000) 12f else 15f,ink)
-        label("${game.remaining} 秒",mid,53f,19f,if (game.remaining <= 10) colors[0] else ink)
+        val mid = (w+119)/2
+        card(mid,43f,(w-265)/2,25f)
+        val textX = if (game.remaining<10000 && game.level<10000) {
+            toys.watch(this,mid-42,46f,15f,scale)
+            mid+15f
+        } else mid
+        label("第 ${game.level} 关",textX,32f,if (game.level>=10000) 12f else 15f,ink)
+        label("${game.remaining} 秒",textX,53f,19f,if (game.remaining <= 10) colors[0] else ink)
         icon(w-40,43f,"pause")
     }
 
@@ -712,13 +677,15 @@ class Scene(private val game: Round, private val meadow: Bitmap, atlas: Bitmap) 
         save()
         scale(scale,scale)
         val home = game.screen == Screen.HOME
-        val seam = h - min(w * meadow.height / (2f * meadow.width), h * .54f)
+        // On shorter screens let the lower flowers crop before the menu covers the characters' eyes.
+        val shift = if (home) max(0f,startY+260f-h*.74f) else 0f
+        val seam = h + shift - min(w * meadow.height / (2f * meadow.width), h * .54f)
         val half = meadow.height/2
         src.set(0,0,meadow.width,half)
         rect.set(0f,0f,w,seam)
         drawBitmap(meadow,src,rect,fill(WHITE))
         src.set(0,half,meadow.width,meadow.height)
-        rect.set(0f,seam-.8f,w,h)
+        rect.set(0f,seam-.8f,w,h+shift)
         drawBitmap(meadow,src,rect,fill(WHITE))
         if (game.screen == Screen.GUIDE) {
             guide()
@@ -732,11 +699,7 @@ class Scene(private val game: Round, private val meadow: Bitmap, atlas: Bitmap) 
         }
         if (!home) drawColor(0x55e3faff)
         for (b in game.balls) balloon(b)
-        game.bird?.let {
-            if (it.kind==Kind.FLASH && game.blink>0)
-                drawCircle(it.x,it.y,35+game.blink*150,fill(WHITE,3f))
-            bird(it.x,it.y,it.r,it.kind)
-        }
+        game.bird?.let { flyingBird(it) }
         if (game.bonus>0 || game.ripple>0) bubble()
         for (effect in game.bursts) burst(effect)
         if (home) home() else if (game.screen == Screen.PLAY) hud() else panel()

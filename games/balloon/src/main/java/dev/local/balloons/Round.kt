@@ -116,6 +116,14 @@ class Round(private val random: Random = Random.Default) {
     private var jumpY=0f
     private var turn = 0f
     private var angle = 0f
+    private var lastPopX = 0f
+    private var lastPopY = 0f
+    var badAimX = 0f
+        private set
+    var badAimY = 0f
+        private set
+    var badWindup = 0f
+        private set
     var birds = 0
         private set
     var bombs = 0
@@ -160,6 +168,9 @@ class Round(private val random: Random = Random.Default) {
         bombs = 0
         bird = null
         birdClock = 4f
+        lastPopX = width/2
+        lastPopY = height*.55f
+        badWindup = 0f
         delay = .65f
         for (i in 0 until limit) {
             val depth = if (home) listOf(.37f,.093f,.075f,.39f)[i] else
@@ -187,9 +198,16 @@ class Round(private val random: Random = Random.Default) {
                 else -> Kind.BASIC
             }
         }
-        val radius = if (home) min(spacing*.33f,height*.042f) else spacing*(.37f + random.nextFloat()*.064f)
+        // Leave room between the sound controls and the return button for the two top balloons.
+        val top = home && lane != 0 && lane != lanes-1
+        val center = when {
+            !top -> (lane+.5f)*spacing
+            lane == 1 -> width*.25f+5f
+            else -> width*.75f-5f
+        }
+        val radius = if (home) min(spacing*(if (top) .29f else .33f),height*.042f) else spacing*(.37f + random.nextFloat()*.064f)
         val speed = (height + 3*radius) / (7f + lane%4*1.35f) * (1 + .62*difficulty).toFloat()
-        balls += Balloon(lane,(lane+.5f)*spacing,y,radius,speed,random.nextFloat()*6.28f,
+        balls += Balloon(lane,center,y,radius,speed,random.nextFloat()*6.28f,
             if (home) lane else random.nextInt(6),kind,home || random.nextBoolean())
     }
 
@@ -216,6 +234,8 @@ class Round(private val random: Random = Random.Default) {
         val hit = balls.filter { it.distance(x,y) <= it.r * (if (it.kind == Kind.BOMB) .97f else 1.19f) }
                 .minByOrNull { it.distance(x,y) } ?: return null
         val targets = mutableListOf(hit)
+        lastPopX = hit.x
+        lastPopY = hit.y
         when (hit.kind) {
             Kind.BOMB -> {
                 bombs++
@@ -239,6 +259,7 @@ class Round(private val random: Random = Random.Default) {
 
     private fun catchBird(b: Balloon) {
         bird = null
+        badWindup = 0f
         birdClock = 4f + random.nextFloat()*2
         val message = when (b.kind) {
             Kind.BAD -> {
@@ -313,11 +334,62 @@ class Round(private val random: Random = Random.Default) {
         return true
     }
 
+    // Lock an interception point before showing the warning. Never steer mid-dive.
+    private fun aimBad(b: Balloon) {
+        val pad = b.r * 1.2f
+        val top = 82f + pad
+        val warning = .65f
+        var best = Float.MAX_VALUE
+        badAimX = lastPopX.coerceIn(pad,width-pad)
+        badAimY = lastPopY.coerceIn(top,height-pad)
+        if (hypot(b.x-badAimX,b.y-badAimY) < b.r*1.3f) {
+            badAimX = if (b.x < width/2) width-pad else pad
+        }
+        for (ball in balls) {
+            if (ball.kind == Kind.BOMB || ball.y > height + ball.r) continue
+            val x = ball.x.coerceIn(pad,width-pad)
+            // Allow for the balloon rising during the warning and the flight.
+            val y = ball.y - ball.speed * (warning + hypot(x-b.x,ball.y-b.y)/b.speed*.7f)
+            if (y < 100f) continue
+            val target = y.coerceIn(top,height-pad)
+            val distance = hypot(b.x-x,b.y-target)
+            val priority = when (ball.kind) {
+                Kind.STAR, Kind.RAINBOW -> 130f
+                Kind.HEART -> 75f
+                else -> 0f
+            }
+            val cost = hypot(lastPopX-x,lastPopY-target)+distance*.35f-priority
+            if (cost < best && distance > b.r*1.3f) {
+                best = cost
+                badAimX = x
+                badAimY = target
+            }
+        }
+        badWindup = warning
+        turn = .55f
+    }
+
+    private fun blockBalloons(b: Balloon, dt: Float) {
+        val flightTime = dt - badWindup
+        badWindup = max(0f,-flightTime)
+        if (flightTime <= 0f) return
+        val dx = badAimX-b.x
+        val dy = badAimY-b.y
+        val step = min(1f,flightTime*b.speed/max(.001f,hypot(dx,dy)))
+        b.x += step*dx
+        b.y += step*dy
+        if (step == 1f) {
+            turn -= flightTime
+            if (turn <= 0f) aimBad(b)
+        }
+    }
+
     private fun fly(dt: Float) {
         birdClock -= dt
         if (birdClock <= 0) {
             if (bird != null) {
                 bird=null
+                badWindup=0f
                 birdClock=4+random.nextFloat()*2
                 return
             }
@@ -334,13 +406,20 @@ class Round(private val random: Random = Random.Default) {
             }
             first=false
             val k=deck.removeAt(0)
-            val r=when(k) { Kind.BAD -> 54f; Kind.FLASH -> 24f; else -> 30f }
-            bird=Balloon(-1,width/2,height*.42f,r,flightSpeed(k),0f,1,k,true)
-            birdClock=when(k) { Kind.LUCK -> 3.5f; Kind.FLASH -> 4f; else -> 6f }
+            val r=when(k) { Kind.BAD -> min(width*.19f,84f); Kind.FLASH -> 24f; else -> 30f }
+            val next=Balloon(-1,width/2,height*.42f,r,flightSpeed(k),0f,1,k,true)
+            bird=next
+            birdClock=when(k) { Kind.LUCK -> 3.5f; Kind.FLASH -> 4f; Kind.BAD -> 8f; else -> 6f }
             turn=0f
+            if (k==Kind.BAD) {
+                next.x = width * (if (lastPopX < width/2) .75f else .25f)
+                aimBad(next)
+                return
+            }
             if (k==Kind.FLASH) { turn=1f; blink=.15f; return }
         }
         val b=bird ?: return
+        if (b.kind==Kind.BAD) return blockBalloons(b,dt)
         val pad=b.r+9
         if (b.kind==Kind.FLASH) {
             if (turn>0f) {
@@ -374,7 +453,7 @@ class Round(private val random: Random = Random.Default) {
 
     fun flightSpeed(kind: Kind): Float {
         val base = when(kind) {
-            Kind.BAD -> 49
+            Kind.BAD -> 169
             Kind.CLOCK -> 83
             Kind.BURST -> 145
             Kind.FLASH -> 1500
