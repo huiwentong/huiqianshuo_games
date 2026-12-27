@@ -10,9 +10,9 @@ object Entry : GameEntry {
     override val info = GameInfo(
         id = "brick",
         name = "打砖块",
-        icon = R.drawable.brick_icon,
-        backdrop = R.drawable.brick_backdrop,
-        tagline = "弹射闯过二十关"
+        icon = R.drawable.brick_candy_icon,
+        backdrop = R.drawable.brick_candy_clouds,
+        tagline = "弹碎果冻，摘星夺冠"
     )
 
     override fun createIntent(context: Context) = Intent(context, GameActivity::class.java)
