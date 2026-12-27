@@ -14,8 +14,8 @@ android {
         minSdk = 26
         targetSdk = 35
         applicationId = "dev.local.balloons"
-        versionCode = 9
-        versionName = "4.4"
+        versionCode = 10
+        versionName = "4.5"
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

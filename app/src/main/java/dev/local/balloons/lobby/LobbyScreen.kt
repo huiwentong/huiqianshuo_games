@@ -1,6 +1,8 @@
 package dev.local.balloons.lobby
 
+import android.animation.ValueAnimator
 import android.content.Intent
+import android.graphics.BitmapFactory
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectable
@@ -18,7 +20,9 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
@@ -28,12 +32,17 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import dev.local.balloons.R
 import dev.local.gameapi.GameEntry
-import kotlin.random.Random
+import kotlinx.coroutines.isActive
 
 private val gold = Color(0xFFFFDD79)
 private val ink = Color(0xFF281E50)
-private val glass = Color(0x25FFFFFF)
+private val glass = Color(0xDB154681)
+private val compactWidth = 540.dp
 private val accents = listOf(Color(0xFFFF97C7), Color(0xFF77FBD0), gold, Color(0xFF89DFFF))
 
 @Composable
@@ -44,18 +53,36 @@ private fun Label(text: String, size: Int, color: Color = Color.White, modifier:
 
 @Composable
 private fun Sky() {
-    Canvas(Modifier.fillMaxSize()) {
-        drawRect(Brush.verticalGradient(listOf(Color(0xFF13163F), Color(0xFF433783), ink)))
-        val random = Random(73)
-        repeat(120) {
-            val p = Offset(random.nextFloat() * size.width, random.nextFloat() * size.height)
-            val light = Color.White.copy(alpha = .25f + .65f * random.nextFloat())
-            drawCircle(light, (.45f + random.nextFloat()).dp.toPx(), p)
-            if (it % 11 == 0) {
-                val d = 4.dp.toPx()
-                drawLine(light, p - Offset(d, 0f), p + Offset(d, 0f), 1.dp.toPx())
-                drawLine(light, p - Offset(0f, d), p + Offset(0f, d), 1.dp.toPx())
+    val resources = LocalContext.current.resources
+    val scene = remember(resources) {
+        CloudPostOffice(
+            BitmapFactory.decodeResource(resources, R.drawable.lobby_sky),
+            BitmapFactory.decodeResource(resources, R.drawable.lobby_characters),
+            BitmapFactory.decodeResource(resources, R.drawable.lobby_toys)
+        )
+    }
+    val owner = LocalLifecycleOwner.current
+    var time by remember { mutableLongStateOf(0L) }
+    LaunchedEffect(owner) {
+        owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            if (!ValueAnimator.areAnimatorsEnabled()) return@repeatOnLifecycle
+            val start = withFrameMillis { it } - time
+            var frame = -1L
+            while (isActive) {
+                withFrameMillis { now ->
+                    val next = (now - start) * 30 / 1000
+                    if (next != frame) {
+                        frame = next
+                        time = (now - start) % CloudPostOffice.PERIOD_MS
+                    }
+                }
             }
+        }
+    }
+    // Read the clock only during drawing, so the buttons and game list never recompose per frame.
+    Canvas(Modifier.fillMaxSize()) {
+        drawIntoCanvas {
+            scene.draw(it.nativeCanvas, size.width, size.height, time, size.width < compactWidth.toPx())
         }
     }
 }
@@ -82,15 +109,19 @@ fun LobbyScreen(games: List<GameEntry>, music: Boolean, sound: Boolean, track: S
             val height = maxHeight
             val gap = (height * .017f).coerceIn(6.dp, 20.dp)
             val wide = maxWidth >= 640.dp && maxWidth > height
+            val compact = maxWidth < compactWidth
             val scroll = key(wide) { rememberScrollState() }
-            Column(Modifier.widthIn(max = if (wide) 1100.dp else 560.dp).fillMaxWidth()
+            val panelWidth = if (wide) (maxWidth * .66f).coerceIn(568.dp, 1100.dp)
+                else (maxWidth * .72f).coerceIn(360.dp, 560.dp)
+            Column(Modifier.widthIn(max = panelWidth).fillMaxWidth()
                 .verticalScroll(scroll).heightIn(min = height)
                 .padding(horizontal = 16.dp, vertical = gap),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.SpaceBetween) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Label("惠千朔的游戏乐园", 16, modifier = Modifier.weight(1f))
+                    Label("惠千朔的游戏乐园", 16, modifier = Modifier.weight(1f)
+                        .background(glass, CircleShape).padding(vertical = 9.dp))
                     AudioButton("音乐", music, onMusic)
                     AudioButton("音效", sound, onSound)
                 }
@@ -103,17 +134,18 @@ fun LobbyScreen(games: List<GameEntry>, music: Boolean, sound: Boolean, track: S
                                 (height - 360.dp).coerceIn(100.dp, 260.dp), onOpen)
                         }
                         Column(Modifier.weight(.58f), horizontalAlignment = Alignment.CenterHorizontally) {
-                            Label("✧   选择星球   ✧", 22, gold)
+                            PickerTitle()
                             GamePicker(games, selected, gap) { selectedId = it }
                             Records(games, onOpen)
                         }
                     }
                 } else {
-                    Label("✧   选择星球   ✧", 22, gold, Modifier.padding(vertical = gap))
+                    PickerTitle(Modifier.padding(vertical = gap))
                     Poster(games[selected], accents[selected % accents.size],
-                        (height - 540.dp).coerceIn(100.dp, 260.dp), onOpen)
+                        if (compact) (height - 640.dp).coerceIn(86.dp, 210.dp)
+                        else (height - 540.dp).coerceIn(100.dp, 260.dp), onOpen)
                     GamePicker(games, selected, gap) { selectedId = it }
-                    Records(games, onOpen)
+                    Records(games, onOpen, compact)
                 }
                 Row(Modifier.fillMaxWidth().background(Color(0xFF41376B), CircleShape)
                     .padding(start = 12.dp, end = 4.dp, top = 3.dp, bottom = 3.dp),
@@ -129,6 +161,12 @@ fun LobbyScreen(games: List<GameEntry>, music: Boolean, sound: Boolean, track: S
             }
         }
     }
+}
+
+@Composable
+private fun PickerTitle(modifier: Modifier = Modifier) {
+    Label("✧   选择游戏   ✧", 22, gold, modifier
+        .background(glass, CircleShape).padding(horizontal = 16.dp, vertical = 4.dp))
 }
 
 @Composable
@@ -160,15 +198,24 @@ private fun GamePicker(games: List<GameEntry>, selected: Int, gap: Dp, select: (
 }
 
 @Composable
-private fun Records(games: List<GameEntry>, onOpen: (Intent) -> Unit) {
+private fun Records(games: List<GameEntry>, onOpen: (Intent) -> Unit, compact: Boolean = false) {
     val context = LocalContext.current
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+    @Composable
+    fun Buttons(modifier: Modifier) {
         games.forEach { game ->
             game.recordsIntent(context)?.let { records ->
-                Label("🏆 ${game.info.name}战绩", 14, modifier = Modifier.weight(1f)
-                    .clip(CircleShape).clickable(role = Role.Button) { onOpen(records) }
+                Label("🏆 ${game.info.name}战绩", 14, modifier = modifier
+                    .clip(CircleShape).background(glass).clickable(role = Role.Button) { onOpen(records) }
                     .padding(vertical = 15.dp))
             }
+        }
+    }
+    // Leave room on both sides of the score buttons for the cottage and the plane.
+    if (compact) {
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) { Buttons(Modifier.width(148.dp)) }
+    } else {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Buttons(Modifier.weight(1f))
         }
     }
 }

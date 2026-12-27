@@ -14,6 +14,12 @@
 | [宝宝拼图](games/babypuzzle/README.md) | 选择绘本，拖动或点选拼好 4 块或 9 块图案 | 最近一局的绘本、难度、已拼位置和托盘顺序 |
 | [双人坦克大战](games/tank/README.md) | 同屏双人拖动坦克，自动开火，可选合作、对战或大乱斗 | 已解锁的最高合作关卡 |
 
+## 云朵邮局动态背景
+
+[CloudPostOffice.kt](app/src/main/java/dev/local/balloons/lobby/CloudPostOffice.kt) 使用蓝天底图和两张透明图集实时绘制 24 秒循环。大厅按约 30 帧每秒更新动画，离开大厅暂停，返回时从原进度继续。进入大厅时系统动画已关闭则显示静态场景。
+
+替换 `app/src/main/res/drawable-nodpi/lobby_characters.webp` 或 `lobby_toys.webp` 时保留 1254 × 1254 图集布局，或同步修改裁切区域和转轴。验收时检查横竖屏、风车与螺旋桨轴心、循环接缝以及游戏返回后的动画。
+
 ## 项目结构
 
 | 目录 | 职责 |
