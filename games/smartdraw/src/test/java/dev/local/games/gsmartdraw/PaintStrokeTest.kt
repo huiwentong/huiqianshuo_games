@@ -62,6 +62,24 @@ class PaintStrokeTest {
         tip.extend(108f,92f,300f,1f)
         tip.finish()
         assertFalse(tip.marked)
+        assertTrue(tip.patches.isEmpty())
+    }
+
+    @Test fun smearOnlyPublishesChangedTilesOnceAcrossPreviewFrames() {
+        val image = split(259,131)
+        val tip = smear(image,32f,65f,.28f,96f)
+        assertTrue(tip.patches.isEmpty())
+        tip.extend(220f,65f,300f,1f)
+        val first = tip.patches.toList()
+        assertTrue(first.isNotEmpty())
+        first.forEach { it.dirty = false }
+        tip.extend(20f,65f,300f,1f)
+        tip.finish()
+        val tiles = tip.patches
+        assertEquals(first,tiles.take(first.size))
+        assertEquals(tiles.size,tiles.distinctBy { it.x to it.y }.size)
+        assertTrue(first.any { it.dirty })
+        assertTrue(tiles.all { tile -> tile.ink.any { it != 0 } })
     }
 
     @Test fun brushRespondsToSpeedAndPressure() {

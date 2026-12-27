@@ -9,6 +9,7 @@ internal class Patch(val x: Int, val y: Int) {
     val ink = IntArray(TILE*TILE)
     var source: IntArray? = null
     var dirty = false
+    var hasInk = false
     var dry: IntArray? = null
 }
 
@@ -61,12 +62,19 @@ internal class PaintStroke(
         else -> 4f
     })
     private val rate = sqrt(wetStep/max(1f,width*.095f))
-    private val reload = (.035f+.42f*(1-strength))*rate
-    private val mask = FloatArray(pigment.size) { i ->
+    private fun fraction(t: Float) = (t*256).roundToInt().coerceIn(0,256)
+    private val reload = fraction((.035f+.42f*(1-strength))*rate)
+    private val mask = IntArray(pigment.size) { i ->
         val u = i%diameter-radius
         val v = i/diameter-radius
         val t = max(0f,1f-(u*u+v*v).toFloat()/(radius*radius))
-        t*t*(3-2*t)*strength*rate
+        fraction(t*t*(3-2*t)*strength*rate)
+    }
+    // The mask is symmetric. Skip the transparent fringe on both sides of each row.
+    private val inset = IntArray(if (style == SMUDGE) diameter else 0) { row ->
+        var left = 0
+        while (left <= radius && mask[row*diameter+left] == 0) left++
+        left
     }
     private var wetX = x.roundToInt()
     private var wetY = y.roundToInt()
@@ -84,7 +92,7 @@ internal class PaintStroke(
         val i = (y/TILE)*columns+x/TILE
         val tile = grid[i] ?: Patch(x/TILE*TILE,y/TILE*TILE).also {
             grid[i] = it
-            tiles.add(it)
+            if (style != SMUDGE) tiles.add(it)
             if (read != null) it.source = IntArray(TILE*TILE).also { buf -> read.invoke(it,buf) }
         }
         if (previewing && tile.dry == null) {
@@ -161,8 +169,7 @@ internal class PaintStroke(
         }
     }
 
-    private fun mix(a: Int,b: Int,t: Float): Int {
-        val u = (t*256).roundToInt().coerceIn(0,256)
+    private fun mix(a: Int,b: Int,u: Int): Int {
         val rb = (((a and 0xff00ff)*(256-u)+(b and 0xff00ff)*u+0x800080) ushr 8) and 0xff00ff
         val g = (((a and 0xff00)*(256-u)+(b and 0xff00)*u+0x8000) ushr 8) and 0xff00
         return -0x1000000 or rb or g
@@ -174,31 +181,49 @@ internal class PaintStroke(
         if (!pickup && cx==wetX && cy==wetY) return
         wetX = cx
         wetY = cy
-        for (v in -radius..radius) {
-            val y = cy+v
-            if (y !in 0 until h) continue
-            for (u in -radius..radius) {
-                val x = cx+u
-                if (x !in 0 until w) continue
-                val j = (v+radius)*diameter+u+radius
-                val weight = mask[j]
-                if (weight <= 0f) continue
+        val left = cx-radius
+        val top = cy-radius
+        for (y in max(0,top) until min(h,top+diameter)) {
+            val row = y-top
+            val edge = inset[row]
+            var x = max(0,left+edge)
+            val right = min(w,left+diameter-edge)
+            var j = row*diameter+x-left
+            // Resolve each tile once per scanline, keeping the pixel loop contiguous.
+            while (x < right) {
                 val tile = patch(x,y)
-                val i = (y-tile.y)*TILE+x-tile.x
-                val under = if (tile.ink[i]!=0) tile.ink[i] else tile.source!![i]
-                val carried = pigment[j]
-                if (pickup || carried == 0) {
-                    pigment[j] = under
-                    continue
+                val ink = tile.ink
+                val source = tile.source!!
+                val stop = min(right,tile.x+TILE)
+                var i = (y-tile.y)*TILE+x-tile.x
+                val end = i+(stop-x)
+                var changed = false
+                while (i < end) {
+                    val under = if (ink[i]!=0) ink[i] else source[i]
+                    val carried = pigment[j]
+                    if (carried == 0) {
+                        pigment[j] = under
+                    } else if (under != carried) {
+                        val result = mix(under,carried,mask[j])
+                        if (result != under) {
+                            ink[i] = result
+                            changed = true
+                        }
+                        pigment[j] = mix(carried,under,reload)
+                    }
+                    i++
+                    j++
                 }
-                if (under == carried) continue
-                val result = mix(under,carried,weight)
-                if (result != under) {
-                    tile.ink[i] = result
+                if (changed) {
+                    // Source-only tiles stay in the lookup grid without allocating preview bitmaps.
+                    if (!tile.hasInk) {
+                        tiles.add(tile)
+                        tile.hasInk = true
+                    }
                     tile.dirty = true
                     marked = true
                 }
-                pigment[j] = mix(carried,under,reload)
+                x = stop
             }
         }
     }
