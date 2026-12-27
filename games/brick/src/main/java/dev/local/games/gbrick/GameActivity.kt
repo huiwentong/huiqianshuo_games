@@ -44,6 +44,7 @@ private class Field(context: Context, val leave: () -> Unit) : View(context) {
         BitmapFactory.decodeResource(resources, R.drawable.brick_candy_board),
         BitmapFactory.decodeResource(resources, R.drawable.brick_candy_atlas),
         BitmapFactory.decodeResource(resources, R.drawable.brick_candy_clouds),
+        BitmapFactory.decodeResource(resources, R.drawable.brick_candy_frames),
         Arcade.restore(prefs.getString("round_v1", null), unlocked) ?: Arcade(unlocked),
         unlocked,
         IntArray(Arcade.LAST+1) { prefs.getInt("best_$it", 0) },

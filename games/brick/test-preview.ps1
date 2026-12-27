@@ -1,4 +1,4 @@
-param([string]$Studio = 'C:/Program Files/Android/Android Studio')
+param([string]$Studio = 'C:/Program Files/Android/Android Studio', [switch]$Record)
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot/../../scripts/env.ps1"
 $design = "$Studio/plugins/design-tools"
@@ -12,6 +12,6 @@ try {
     New-Item -ItemType Directory -Force build/preview | Out-Null
     javac -proc:none -encoding UTF-8 -cp $cp -d build/preview desktop/CheckCandy.java
     if ($LASTEXITCODE) { throw 'Build brick debug classes before running preview tests' }
-    & "$Studio/jbr/bin/java.exe" -ea -cp $cp CheckCandy "$design/resources/layoutlib/data"
+    & "$Studio/jbr/bin/java.exe" -ea "-Dbrick.record=$($Record.IsPresent)" -cp $cp CheckCandy "$design/resources/layoutlib/data"
     if ($LASTEXITCODE) { throw 'Preview test failed' }
 } finally { Pop-Location }

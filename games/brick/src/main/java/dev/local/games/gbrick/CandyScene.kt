@@ -13,6 +13,7 @@ internal class CandyScene(
     private val board: Bitmap,
     private val atlas: Bitmap,
     private val clouds: Bitmap,
+    frames: Bitmap,
     initial: Arcade,
     var unlocked: Int,
     val best: IntArray,
@@ -211,113 +212,76 @@ internal class CandyScene(
         drawBitmap(atlas,src[index],target,paint)
     }
 
-    // Local coordinates are relative to the brick centre. Leave a gutter between
-    // adjacent silhouettes and keep the original 36 x 18 collision box.
-    private fun outline(vararg points: Int) = Path().apply {
-        moveTo(points[0].toFloat(),points[1].toFloat())
-        for (i in 2 until points.size step 2) lineTo(points[i].toFloat(),points[i+1].toFloat())
-        close()
+    // Both atlases use a transparent gutter. Keep the frame and its decorations
+    // together when scaling down to the 36 x 18 playfield slot.
+    private val frameBounds = arrayOf(
+        Rect(12,44,331,201), Rect(344,20,646,201),
+        Rect(21,235,323,397), Rect(344,233,648,416),
+        Rect(18,428,325,593), Rect(343,429,651,593),
+        Rect(19,600,321,803), Rect(344,600,647,807)
+    )
+
+    // Draw the alpha silhouette onto software bitmaps once. The gameplay canvas
+    // only blits cached images, including on older hardware without mask filters.
+    private fun tileSprite(sheet: Bitmap, bounds: Rect): Bitmap {
+        val result = Bitmap.createBitmap(176,104,Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(result)
+        val dst = RectF(16f,16f,160f,88f)
+        val brush = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+        canvas.drawBitmap(sheet,bounds,dst,brush)
+        val offset = IntArray(2)
+        brush.maskFilter = BlurMaskFilter(6f,BlurMaskFilter.Blur.NORMAL)
+        val shadow = result.extractAlpha(brush,offset)
+        canvas.drawColor(Color.TRANSPARENT,PorterDuff.Mode.CLEAR)
+        brush.maskFilter = null
+        brush.color = 0x483b1230
+        canvas.drawBitmap(shadow,offset[0].toFloat(),offset[1]+4f,brush)
+        brush.color = Color.WHITE
+        canvas.drawBitmap(sheet,bounds,dst,brush)
+        return result
     }
 
-    private val wings = outline(-18,0, -11,-9, -11,-6, 11,-6, 11,-9, 18,0,
-        11,9, 11,6, -11,6, -11,9)
-    private val pearls = Path().apply { addRoundRect(-17f,-8f,17f,8f,8f,8f,Path.Direction.CW) }
-    private val bolt = outline(-12,-9, 18,-9, 13,-1, 17,-1, 9,9, -18,9, -13,1, -17,1)
-    private val shield = outline(-17,-9, 17,-9, 16,3, 11,7, 0,10, -11,7, -16,3)
-    private val pop = outline(-18,-8, -11,-6, -8,-10, -3,-6, 0,-10, 4,-6, 9,-10, 11,-6, 18,-8,
-        15,-2, 18,1, 15,3, 17,8, 10,6, 7,10, 2,6, -2,10, -6,6, -11,10, -12,6, -18,8, -15,2, -18,0, -15,-3)
-    private val crown = outline(-17,-8, -9,-4, 0,-10, 9,-4, 17,-8, 15,8, -15,8)
+    private val jellies = Array(6) { tileSprite(atlas,src[it]) }
+    private val specials = frameBounds.map { tileSprite(frames,it) }
 
-    private fun Canvas.frame(shape: Path, rim: Int, edge: Int) {
-        paint.strokeJoin = Paint.Join.ROUND
-        paint.style = Paint.Style.FILL_AND_STROKE
-        paint.strokeWidth = 2f
-        paint.color = edge
-        drawPath(shape,paint)
-        paint.style = Paint.Style.FILL
-        paint.color = rim
-        drawPath(shape,paint)
-    }
-
-    private fun Canvas.reward(gift: Gift, color: Int) {
-        when (gift) {
-            Gift.WIDE -> {
-                frame(wings,0xff67ffe0.toInt(),0xff005e60.toInt())
-                sprite(color,-10f,-5.5f,20f,11f)
-                dot(-13f,0f,1.5f,Color.WHITE)
-                dot(13f,0f,1.5f,Color.WHITE)
-            }
-            Gift.LIFE -> {
-                frame(pearls,0xfffd5098.toInt(),0xff92214f.toInt())
-                sprite(color,-12f,-6f,24f,12f)
-                for (i in -2..2) {
-                    dot(i*5.6f,-7f,2.3f,berry)
-                    dot(i*5.6f,7f,2.3f,berry)
-                    dot(i*5.6f,-7f,1.7f,0xffffe1ef.toInt())
-                    dot(i*5.6f,7f,1.7f,0xffffe1ef.toInt())
-                }
-                dot(-15f,0f,2f,Color.WHITE)
-                dot(15f,0f,2f,Color.WHITE)
-            }
-            Gift.FIRE -> {
-                frame(bolt,0xffffed47.toInt(),0xffc44300.toInt())
-                skew(-.33f,0f)
-                sprite(color,-11f,-6f,22f,12f)
-                box(-14f,1f,1.5f,6f,Color.WHITE)
-                box(12.5f,-7f,1.5f,6f,Color.WHITE)
-            }
-            Gift.SHIELD -> {
-                frame(shield,0xff54caff.toInt(),0xff193d92.toInt())
-                sprite(color,-13f,-7f,26f,11f)
-                box(-12f,-8f,24f,1.4f,Color.WHITE)
-                dot(0f,6.4f,2f,Color.WHITE)
-            }
-        }
-    }
+    private fun reward(gift: Gift) = specials[when (gift) {
+        Gift.WIDE -> 0
+        Gift.LIFE -> 1
+        Gift.FIRE -> 2
+        Gift.SHIELD -> 3
+    }]
 
     private fun Canvas.candy(t: Tile) {
-        save()
-        translate(t.x+18,t.y+9)
-        box(-17f,-7f,34f,18f,0x52460830,5f)
-        when {
-            t.gift != null -> reward(t.gift,t.color)
-            t.burst -> {
-                frame(pop,0xffff4a38.toInt(),0xff8b2142.toInt())
-                box(-14f,-6f,28f,12f,cream,5f)
-                sprite(t.color,-12f,-5f,24f,10f)
-            }
-            t.crown -> {
-                frame(crown,gold,0xff823717.toInt())
-                sprite(t.color,-13f,-3.5f,26f,8f)
-                box(-13f,4f,26f,4f,0xff922152.toInt(),2f)
-                repeat(t.hits) { dot((it-(t.hits-1)/2f)*7,6f,1.75f,cream) }
-            }
-            t.star -> {
-                sprite(t.color,-18f,-9f,36f,18f)
-                star(0f,0f,8f)
-            }
-            t.hits > 1 -> {
-                box(-18f,-9f,36f,18f,0xff61271a.toInt(),5f)
-                sprite(t.color,-14f,-5f,28f,10f)
-                repeat(4) {
-                    box(-15f+it*7.7f,-8f,6.5f,3f,0xffbc6d42.toInt(),1f)
-                    box(-15f+it*7.7f,5f,6.5f,3f,0xffbc6d42.toInt(),1f)
-                }
-            }
-            else -> sprite(t.color,-18f,-9f,36f,18f)
+        val image = when {
+            t.gift != null -> reward(t.gift)
+            t.burst -> specials[4]
+            t.crown -> specials[7]
+            t.star -> specials[6]
+            t.hits > 1 -> specials[5]
+            else -> jellies[t.color]
         }
-        restore()
+        target.set(t.x-4,t.y-4,t.x+40,t.y+22)
+        paint.color = Color.WHITE
+        drawBitmap(image,null,target,paint)
+        if (t.crown) {
+            // Dim spent pearls without covering the gold settings.
+            for (i in t.hits until 3) {
+                target.set(t.x+7.4f+i*9,t.y+14f,t.x+10.6f+i*9,t.y+16.6f)
+                paint.color = 0xe27d421c.toInt()
+                drawOval(target,paint)
+            }
+        }
     }
 
     private fun Canvas.falling(drop: Drop) {
-        save()
-        translate(drop.x,drop.y)
-        dot(0f,-18f,2f,0x66fff2b1)
-        dot(0f,-12f,3.5f,0xaafff2b1.toInt())
-        dot(0f,0f,13f,0x7ffff2b1)
-        scale(.7f,1f)
-        reward(drop.gift,2)
-        restore()
+        val x = drop.x
+        val y = drop.y
+        dot(x,y-18,2f,0x66fff2b1)
+        dot(x,y-12,3.5f,0xaafff2b1.toInt())
+        dot(x,y,13f,0x50fff2b1)
+        target.set(x-16,y-12,x+16,y+12)
+        paint.color = Color.WHITE
+        drawBitmap(reward(drop.gift),null,target,paint)
     }
 
     private fun Canvas.playfield() {
