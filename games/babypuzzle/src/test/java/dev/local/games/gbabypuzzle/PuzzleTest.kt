@@ -14,6 +14,59 @@ class PuzzleTest {
         }
     }
 
+    @Test fun eachCorrectPlacementTriggersOneCueIncludingTheFinalTile() {
+        for (side in 2..3) {
+            var game = Puzzle.new(0, side)
+            val cues = mutableListOf<Puzzle>()
+            val placed: (Puzzle) -> Unit = { cues.add(it) }
+            game.order.forEachIndexed { index, tile ->
+                game.drop(tile, -1, placed)
+                game.drop(tile, (tile + 1) % game.order.size, placed)
+                assertEquals(index, cues.size)
+                game = game.drop(tile, tile, placed)
+                assertEquals(game, cues.last())
+                game.drop(tile, tile, placed)
+                assertEquals(index + 1, cues.size)
+            }
+            assertEquals((1..side * side).toList(), cues.map { it.count })
+            assertEquals(1, cues.count { it.finished })
+        }
+    }
+
+    @Test fun celebrateOnlyOnTheFinalCorrectMoveEvenAfterRestoringProgress() {
+        for (side in 2..3) {
+            var wins = 0
+            val win: (Puzzle) -> Unit = { if (it.finished) wins += 1 }
+            var game = Puzzle.new(0, side)
+            for (id in game.order.dropLast(1)) game = game.drop(id, id, win)
+            val last = game.order.last()
+            game = Puzzle.restore(game.save(), 20)
+            game.drop(last, -1, win)
+            game.drop(last, (last + 1) % game.order.size, win)
+            assertEquals(0, wins)
+
+            val solved = game.drop(last, last, win)
+            assertEquals(1, wins)
+            solved.drop(last, last, win)
+            val restored = Puzzle.restore(solved.save(), 20)
+            assertTrue(restored.finished)
+            restored.drop(last, last, win)
+            assertEquals(1, wins)
+        }
+    }
+
+    @Test fun advancingStartsFreshAndWrapsAfterTheLastPicture() {
+        for (side in 2..3) for (book in 0 until 20) {
+            var game = Puzzle.new(book, side)
+            for (id in game.order) game = game.drop(id, id)
+            val next = Puzzle.new(game.nextBook(20), game.side)
+            assertEquals(if (book == 19) 0 else book + 1, next.book)
+            assertEquals(side, next.side)
+            assertEquals(0, next.count)
+            assertTrue(game.finished)
+        }
+    }
+
     @Test fun sampleSizesFitTheBoardAndGalleryBudgets() {
         for (size in listOf(320, 321, 567, 788, 1181, 1280, 1536, 1969, 2363)) {
             for (limit in listOf(320, 1536)) {

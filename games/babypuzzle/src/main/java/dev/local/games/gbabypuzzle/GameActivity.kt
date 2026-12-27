@@ -1,7 +1,11 @@
 package dev.local.games.gbabypuzzle
 
+import android.media.AudioAttributes
 import android.media.MediaPlayer
+import android.media.SoundPool
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.*
@@ -27,15 +31,31 @@ class GameActivity : ComponentActivity() {
     private val settings by lazy { AudioSettings(this) }
     private var music by mutableStateOf(false)
     private var player: MediaPlayer? = null
-    private var active = false
+    private var active by mutableStateOf(false)
+    private val effects = SoundPool.Builder().setMaxStreams(1)
+        .setAudioAttributes(AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_GAME)
+            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build())
+        .build()
+    private var placedSound = 0
+    private var winSound = 0
+    private var effectStream = 0
+    private val handler = Handler(Looper.getMainLooper())
+    private val playWin = Runnable {
+        if (active && settings.sound) {
+            effectStream = effects.play(winSound, .80f, .80f, 1, 0, 1f)
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        placedSound = effects.load(this, R.raw.babypuzzle_placed, 1)
+        winSound = effects.load(this, R.raw.babypuzzle_win, 1)
         val books = assets.books()
         val prefs = getSharedPreferences("babypuzzle", MODE_PRIVATE)
         var game by mutableStateOf(Puzzle.restore(prefs.getString("round_v1", null), books.size))
         setContent {
-            Game(books, game, music, toggle = {
+            Game(books, game, music, active, playPlacement = ::playPlacement, toggle = {
                 music = !music
                 settings.music = music
                 syncMusic()
@@ -44,6 +64,13 @@ class GameActivity : ComponentActivity() {
                 prefs.edit { putString("round_v1", it.save()) }
             }
         }
+    }
+
+    private fun playPlacement(finished: Boolean) {
+        if (!active || !settings.sound) return
+        effectStream = effects.play(placedSound, .38f, .38f, 1, 0, 1f)
+        // Let the last pop decay before the victory chime takes over the single stream.
+        if (finished) handler.postDelayed(playWin, 210L)
     }
 
     private fun syncMusic() {
@@ -79,11 +106,15 @@ class GameActivity : ComponentActivity() {
 
     override fun onPause() {
         active = false
+        handler.removeCallbacks(playWin)
+        if (effectStream != 0) effects.stop(effectStream)
+        effectStream = 0
         syncMusic()
         super.onPause()
     }
 
     override fun onDestroy() {
+        effects.release()
         player?.release()
         player = null
         super.onDestroy()
@@ -92,16 +123,16 @@ class GameActivity : ComponentActivity() {
 
 internal val Teal = Color(0xFF207E68)
 private val Ink = Color(0xFF254E47)
-private val Cream = Color(0xFFFFF9E9)
+internal val Cream = Color(0xFFFFF9E9)
 private val Pill = RoundedCornerShape(24.dp)
 
 @Composable
-private fun Label(text: String, size: Int = 15, color: Color = Ink) {
+internal fun Label(text: String, size: Int = 15, color: Color = Ink) {
     BasicText(text, style = TextStyle(color, size.sp, FontWeight.Bold, textAlign = TextAlign.Center))
 }
 
 @Composable
-private fun Button(text: String, active: Boolean = false, action: () -> Unit) {
+internal fun Button(text: String, active: Boolean = false, action: () -> Unit) {
     Box(Modifier.clip(Pill).background(if (active) Teal else Color.White)
         .clickable(onClick = action).defaultMinSize(48.dp, 48.dp).padding(horizontal = 10.dp),
         contentAlignment = Alignment.Center) {
@@ -115,14 +146,16 @@ private fun Strip(content: @Composable RowScope.() -> Unit) {
 }
 
 @Composable
-private fun Game(books: List<Book>, game: Puzzle, music: Boolean, toggle: () -> Unit,
-                 exit: () -> Unit, save: (Puzzle) -> Unit) {
+private fun Game(books: List<Book>, game: Puzzle, music: Boolean, active: Boolean,
+                 playPlacement: (Boolean) -> Unit, toggle: () -> Unit, exit: () -> Unit, save: (Puzzle) -> Unit) {
     var gallery by remember { mutableStateOf(false) }
     var credits by remember { mutableStateOf(false) }
     var round by remember { mutableIntStateOf(0) }
+    var celebrating by remember(round) { mutableStateOf(false) }
     var hint by remember(round) { mutableStateOf(false) }
     var message by remember(round) { mutableStateOf("把右边的图块拖到左边，或先点图块再点位置") }
     val book = books[game.book]
+    val next = game.nextBook(books.size)
     fun start(index: Int = game.book, side: Int = game.side) {
         round++
         save(Puzzle.new((index + books.size) % books.size, side))
@@ -158,7 +191,11 @@ private fun Game(books: List<Book>, game: Puzzle, music: Boolean, toggle: () -> 
                 if (image == null) {
                     Box(Modifier.fillMaxWidth().aspectRatio(1.4f), Alignment.Center) { Label("正在翻页…") }
                 } else key(round) {
-                    Board(game, image, hint, { hint = false }, save) { message = it }
+                    Board(game, image, hint, { hint = false }, onPlaced = { placed ->
+                        save(placed)
+                        playPlacement(placed.finished)
+                        if (placed.finished) celebrating = true
+                    }) { message = it }
                 }
             }
             Label(when {
@@ -170,12 +207,16 @@ private fun Game(books: List<Book>, game: Puzzle, music: Boolean, toggle: () -> 
                 Button(if (hint) "继续拼" else "看原图", hint) { hint = !hint }
                 Button("重新拼") { start() }
                 Button("上一幅") { start(game.book - 1) }
-                Button("下一幅 ›", true) { start(game.book + 1) }
+                Button("下一幅 ›", true) { start(next) }
             }
             Box(Modifier.clickable { credits = true }.padding(12.dp)) {
                 Label("绘本来源与署名 · Book Dash", 13, Teal)
             }
         }
+    }
+    if (celebrating) {
+        SuccessDialog(books[next], next == 0, active,
+            stay = { celebrating = false }, advance = { start(next) })
     }
     if (gallery) Dialog(onDismissRequest = { gallery = false }) {
         Column(Modifier.fillMaxWidth().fillMaxHeight(.85f).background(Cream, Pill).padding(14.dp)) {
