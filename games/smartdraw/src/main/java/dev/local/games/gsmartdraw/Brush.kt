@@ -2,83 +2,68 @@ package dev.local.games.gsmartdraw
 
 import android.graphics.*
 import kotlin.math.*
-import kotlin.random.Random
 
-enum class Tool { PENCIL, BRUSH, STAMP, ERASE, MOVE }
+enum class Tool { PENCIL, BRUSH, STAMP, ERASE, MOVE, SMEAR }
 val sizes = listOf(7, 14, 24, 38)
 val styles = listOf("毛笔", "毛刷", "喷漆", "点点")
 
-// One retained trace per pointer. Spray samples are generated once, never on redraw.
-class Trace(private val style: Int, private val width: Float, color: Int, x: Float, y: Float) {
+internal class Line(private val x: Float, private val y: Float, width: Float, color: Int) {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         this.color = color
         strokeCap = Paint.Cap.ROUND
         strokeJoin = Paint.Join.ROUND
         strokeWidth = width
+        style = Paint.Style.STROKE
     }
-    private val path = Path()
-    private val step = max(.65f, width * when (style) {
-        3 -> 1.55f
-        2 -> .16f
-        else -> .08f
-    })
-    private var next = step
+    private val path = Path().apply { moveTo(x,y) }
     private var a = x
     private var b = y
-    private var radius = width * .45f
-
-    init {
-        path.moveTo(x,y)
-        when (style) {
-            -1 -> paint.style = Paint.Style.STROKE
-            1 -> {
-                paint.style = Paint.Style.STROKE
-                paint.strokeWidth = max(1f,width/9)
-            }
-            else -> sample(x,y,0f)
-        }
+    fun extend(u: Float,v: Float) {
+        path.quadTo(a,b,(a+u)/2,(b+v)/2)
+        a = u
+        b = v
     }
-
-    private fun sample(x: Float, y: Float, distance: Float) {
-        when (style) {
-            0 -> {
-                val target = width * (.52f - .32f * min(1f, distance / width))
-                radius += (target - radius) * .23f
-                path.addCircle(x,y,radius,Path.Direction.CW)
-            }
-            2 -> repeat(10) {
-                val angle = Random.nextFloat() * 2 * PI.toFloat()
-                val r = sqrt(Random.nextFloat()) * width * .85f
-                path.addCircle(x+r*cos(angle),y+r*sin(angle),max(.7f,width*.042f),Path.Direction.CW)
-            }
-            3 -> path.addCircle(x,y,width*.45f,Path.Direction.CW)
-        }
+    fun finish() { if (!path.isEmpty) path.lineTo(a,b) }
+    fun draw(c: Canvas) {
+        if (path.isEmpty) c.drawPoint(x,y,paint) else c.drawPath(path,paint)
     }
+}
 
-    fun extend(x: Float, y: Float) {
-        val length = hypot(x-a,y-b)
-        if (length == 0f) return
-        if (style == -1 || style == 1) path.lineTo(x,y)
-        else {
-            while (next <= length) {
-                sample(a+(x-a)*next/length,b+(y-b)*next/length,length)
-                next += step
-            }
-            next -= length
+// Android adapter for the same raster engine used by the preview and JVM tests.
+internal class BrushLayer(
+    style: Int, width: Float, color: Int, w: Int, h: Int, x: Float, y: Float,
+    private val unit: Float = 1f, private var time: Long = 0L,
+    source: Bitmap? = null, strength: Float = .72f
+) {
+    val stroke = PaintStroke(style,width,color,w,h,x,y,strength,source?.let { bitmap ->
+        { tile, pixels ->
+            bitmap.getPixels(pixels,0,TILE,tile.x,tile.y,min(TILE,w-tile.x),min(TILE,h-tile.y))
         }
-        a = x
-        b = y
+    })
+    private var prevX = x
+    private var prevY = y
+    private var speed = 0f
+    private val images = mutableListOf<Bitmap>()
+
+    fun extend(x: Float,y: Float,now: Long,pressure: Float) {
+        val d = hypot(x-prevX,y-prevY)
+        val dt = max(1L,now-time)
+        speed += (d*1000f/(unit*dt)-speed)*(1-exp(-dt/32f))
+        stroke.extend(x,y,speed,pressure)
+        prevX = x
+        prevY = y
+        time = now
     }
 
     fun draw(c: Canvas) {
-        if (style == 1) {
-            for (i in -3..3) {
-                c.save()
-                c.translate(i*width*.135f,i*width*.08f)
-                if (path.isEmpty) c.drawPoint(a,b,paint) else c.drawPath(path,paint)
-                c.restore()
+        for ((i,tile) in stroke.patches.withIndex()) {
+            if (i == images.size) images.add(Bitmap.createBitmap(TILE,TILE,Bitmap.Config.ARGB_8888))
+            val bitmap = images[i]
+            if (tile.dirty) {
+                bitmap.setPixels(tile.ink,0,TILE,0,0,TILE,TILE)
+                tile.dirty = false
             }
-        } else if (style == -1 && path.isEmpty) c.drawPoint(a,b,paint)
-        else c.drawPath(path,paint)
+            c.drawBitmap(bitmap,tile.x.toFloat(),tile.y.toFloat(),null)
+        }
     }
 }

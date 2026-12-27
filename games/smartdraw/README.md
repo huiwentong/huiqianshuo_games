@@ -11,6 +11,14 @@
 - 保存导出白底 PNG 到相册 Pictures/SmartDraw，不含工具栏。Android 8～9 首次保存需要写入权限，Android 10 起使用 MediaStore。工具点击音效跟随公共音效开关。
 - 原创纯音乐《蜡笔小步舞》由 Sound 生成，时长 64 秒。游戏按大厅音乐开关淡入并循环播放，退到后台暂停，回来续播，退出释放播放器。验收时分别关掉音乐和音效，确认两个开关独立，并检查返回大厅后没有叠音。
 
+## 软糖小怪兽与笔触
+
+- 采用 A 版设计。ImageGen 生成的透明小怪兽、4×3 工具图集和 3×3 单色印章图集位于 drawable-nodpi。工具图集第六格是涂抹按钮，最后两格是关闭和确认。更换印章图集时同步核对 ToyArt 的裁切区域。保存作品只导出画布。
+- 毛笔和毛刷用二次曲线平滑轨迹，按距离落笔。手指移动速度控制笔锋，支持压感的触控笔还会影响粗细。抬笔后按行程收尖。喷漆颗粒按每笔独立随机序列落下，预览和提交共用同一组像素。每根手指只为触及的 64×64 像素块分配图层。
+- 点紫色手指，选大小和强度，点「开始涂抹」。默认用第三档大小和浓厚强度。涂抹从已落纸的画面取色，每根手指独立携带一块颜料，软边笔头沿途释放并吸收颜色。涂抹工具中双击不填色，未发生颜色变化时不占用撤销记录。多指同时涂抹时各自采样落指时的底图。
+- 行为参考 [Adobe 涂抹说明](https://helpx.adobe.com/photoshop/desktop/apply-painting-techniques/fill-objects-selections-layers/smudge-image-areas.html) 和 [笔刷动态](https://helpx.adobe.com/photoshop/desktop/apply-painting-techniques/fill-objects-selections-layers/brush-dynamics-settings.html)。实现为本模块的独立算法，不保证和 Photoshop 像素级相同。
+- 模块测试生成 build/brush-samples.ppm。真机验收时分别快慢划线，在红蓝交界处比较各档涂抹，检查同时落笔、撤销、换纸、保存、重复开关弹窗和小屏工具栏滚动。
+
 ## 本分支验证
 
 工作树根目录执行以下命令。临时脚本会在模块 build 下生成大厅源码副本，仅供此分支调试，不要与 clean 同时运行。正式注册前直接构建主项目不会显示智慧画图。

@@ -7,6 +7,11 @@ import android.view.*
 import kotlin.math.*
 
 class Paper(context: Context) : View(context) {
+    internal val art = ToyArt(resources)
+    var smearSize = 2
+    var smearStrength = .72f
+    private var sampleTime = 0L
+    private var pressure = 1f
     var tool = Tool.BRUSH
         set(value) {
             if (field != value && (field == Tool.MOVE || value == Tool.MOVE)) finishGesture()
@@ -152,6 +157,8 @@ class Paper(context: Context) : View(context) {
 
     private fun commit(g: Gesture) {
         if (g.kind == Tool.MOVE) return
+        g.finish()
+        if (g.kind == Tool.SMEAR && g.layer?.stroke?.marked != true) return
         val next = page.copy(Bitmap.Config.ARGB_8888,true)
         g.draw(Canvas(next))
         history.push(page)
@@ -184,10 +191,20 @@ class Paper(context: Context) : View(context) {
         private var dy = 0f
         var moving = false
         private val trace = when (kind) {
-            Tool.PENCIL -> Trace(-1,4*unit,color,x,y)
-            Tool.ERASE -> Trace(-1,38*unit,Color.WHITE,x,y)
-            Tool.BRUSH -> Trace(brush,sizes[thickness]*unit,color,x,y)
+            Tool.PENCIL -> Line(x,y,4*unit,color)
+            Tool.ERASE -> Line(x,y,38*unit,Color.WHITE)
             else -> null
+        }
+        val layer = when(kind) {
+            Tool.BRUSH -> BrushLayer(brush,sizes[thickness]*unit,color,page.width,page.height,x,y,unit,eventTime)
+            Tool.SMEAR -> BrushLayer(SMUDGE,sizes[smearSize]*unit*1.8f,color,page.width,page.height,x,y,
+                unit,eventTime,page,smearStrength)
+            else -> null
+        }
+
+        fun finish() {
+            trace?.finish()
+            layer?.stroke?.finish()
         }
         private var left = 0
         private var top = 0
@@ -235,15 +252,17 @@ class Paper(context: Context) : View(context) {
                 moving = true
             }
             trace?.extend(a,b)
+            layer?.extend(a,b,sampleTime,pressure)
         }
 
         fun draw(c: Canvas) {
             trace?.draw(c)
+            layer?.draw(c)
             if (kind == Tool.STAMP) {
                 val size = if (moving) max(16*unit,2*hypot(dx,dy)) else 80*unit
                 c.save()
                 if (moving) c.rotate(stampAngle(dx,dy),x,y)
-                stamp(c,index,x,y,size,paint)
+                art.stamp(c,index,x,y,size,paint)
                 c.restore()
             }
             cut?.let {
@@ -315,6 +334,7 @@ class Paper(context: Context) : View(context) {
 
     private fun takeTap(x: Float, y: Float, solo: Boolean): Gesture? {
         val first = pending?.takeIf {
+            tool != Tool.SMEAR &&
             solo && eventTime-tapTime <= timeout && hypot(x-it.x,y-it.y) < 24*unit
         }
         if (first != null) {
@@ -331,6 +351,7 @@ class Paper(context: Context) : View(context) {
                 g.first?.let { commit(it) }
                 commit(g)
             }
+            g.kind == Tool.SMEAR -> commit(g)
             g.first != null -> fill(g.first!!)
             else -> {
                 pending = g
@@ -378,10 +399,14 @@ class Paper(context: Context) : View(context) {
         // each batch in chronological order before starting or ending a stroke.
         for (j in 0 until e.historySize) {
             for (i in 0 until e.pointerCount) {
+                sampleTime = e.getHistoricalEventTime(j)
+                pressure = if (e.getToolType(i) == MotionEvent.TOOL_TYPE_STYLUS) e.getHistoricalPressure(i,j) else 1f
                 drawing.sample(e.getPointerId(i),e.getHistoricalX(i,j)*scale,e.getHistoricalY(i,j)*scale)
             }
         }
         for (i in 0 until e.pointerCount) {
+            sampleTime = eventTime
+            pressure = if (e.getToolType(i) == MotionEvent.TOOL_TYPE_STYLUS) e.getPressure(i) else 1f
             drawing.sample(e.getPointerId(i),e.getX(i)*scale,e.getY(i)*scale,up && i == e.actionIndex)
         }
         val i = e.actionIndex
