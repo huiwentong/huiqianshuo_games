@@ -39,7 +39,7 @@
 </node>
     <node TEXT="火力节奏" ID="ID_100022" FOLDED="true" COLOR="#263e56">
 <font SIZE="13" BOLD="true"/>
-      <node TEXT="双方每 0.5 秒发射一发直线炮弹，命中造成 1 点伤害" ID="ID_100023" />
+      <node TEXT="默认每 0.5 秒发射一发直线炮弹，命中造成 1 点伤害" ID="ID_100023" />
       <node TEXT="没有弹药上限。通过转向和走位选择火线" ID="ID_100024" />
       <node TEXT="合作不伤队友和己方基地，两车不能重叠" ID="ID_100025" />
 </node>
@@ -50,20 +50,20 @@
     <node TEXT="十关推进" ID="ID_100027" FOLDED="true" COLOR="#263e56">
 <font SIZE="13" BOLD="true"/>
       <node TEXT="两人从南侧出发，保护共同基地，敌车从北侧三处进入" ID="ID_100028" />
-      <node TEXT="每关三波，清空一波再来下一波。每关重置基地与地形" ID="ID_100029" />
-      <node TEXT="基地存活且第三波全灭才通关，基地先被毁则失败" ID="ID_100030" />
+      <node TEXT="每关 5～8 波，清空一波再来下一波。每关重置基地与地形" ID="ID_100029" />
+      <node TEXT="基地存活且末波全灭才通关，基地先被毁则失败" ID="ID_100030" />
 </node>
     <node TEXT="人数与节奏" ID="ID_100031" FOLDED="true" COLOR="#263e56">
 <font SIZE="13" BOLD="true"/>
-      <node TEXT="第 1～3 关每波 2 辆，第 4～6 关 3 辆" ID="ID_100032" />
-      <node TEXT="第 7～9 关每波 4 辆，第 10 关每波 5 辆" ID="ID_100033" />
-      <node TEXT="后续波次间隔 3 秒，最后一关末波出现指挥车" ID="ID_100034" />
+      <node TEXT="每关 30～72 辆，同屏敌车上限随关卡由 3 增至 6" ID="ID_100032" />
+      <node TEXT="每批 1～2 辆，间隔至少 4.5 秒，紫色箭头预告增援" ID="ID_100033" />
+      <node TEXT="波间整备 4 秒，基地修复 4 点，最后一关末波出现指挥车" ID="ID_100034" />
 </node>
     <node TEXT="协作策略" ID="ID_100035" FOLDED="true" COLOR="#263e56">
 <font SIZE="13" BOLD="true"/>
       <node TEXT="开局一人拦截快车，一人保护基地" ID="ID_100036" />
       <node TEXT="重甲出现时两面夹击。队友被毁时先回防，等他复活" ID="ID_100037" />
-      <node TEXT="基地耐久 10 点，单车被毁 3 秒后重生，两车同时被毁也不直接判负" ID="ID_100038" />
+      <node TEXT="基地耐久 24 点，受击免伤 1 秒，单车被毁 3 秒后重生，两车同时被毁也不直接判负" ID="ID_100038" />
 </node>
 </node>
   <node TEXT="对战 · 双基地" ID="ID_100039" POSITION="bottom_or_right" STYLE="bubble" COLOR="#ba4c1d">
@@ -120,6 +120,13 @@
       <node TEXT="钢墙永久阻挡车辆与炮弹" ID="ID_100069" />
       <node TEXT="水面阻挡车辆，炮弹可越过水面" ID="ID_100070" />
 </node>
+    <node TEXT="方形地块与圆形补给" ID="ID_200001" FOLDED="true">
+      <node TEXT="泥地减速 45%，加速带提速 55%，敌我都生效" ID="ID_200002" />
+      <node TEXT="维修站每秒补 1 点装甲，灌木每 4 秒挡一炮，仅玩家有效" ID="ID_200003" />
+      <node TEXT="四处对称补给，拾取后 14 秒换新，同类刷新，异类叠加，阵亡清空" ID="ID_200004" />
+      <node TEXT="护盾免伤 6 秒。速射、散射、重炮、疾驰均持续 10 秒" ID="ID_200005" />
+      <node TEXT="速射每秒四轮，散射每轮三发，重炮伤害翻倍，疾驰提速 40%" ID="ID_200006" />
+    </node>
     <node TEXT="结算顺序" ID="ID_100071" FOLDED="true" COLOR="#263e56">
 <font SIZE="13" BOLD="true"/>
       <node TEXT="同一帧先结算全部命中，再判基地胜负" ID="ID_100072" />
@@ -133,52 +140,52 @@
     <node TEXT="01  新兵营地" ID="ID_100076" FOLDED="true" COLOR="#263e56">
 <font SIZE="13" BOLD="true"/>
       <node TEXT="两翼绕过短墙，练习一人守家一人前压" ID="ID_100077" />
-      <node TEXT="合作第 1 关 · 3 波共 6 辆" ID="ID_100078" />
+      <node TEXT="合作第 1 关 · 5 波共 30 辆" ID="ID_100078" />
 </node>
     <node TEXT="02  溪谷双桥" ID="ID_100079" FOLDED="true" COLOR="#263e56">
 <font SIZE="13" BOLD="true"/>
       <node TEXT="河道隔开两翼，分守上、下桥口" ID="ID_100080" />
-      <node TEXT="合作第 2 关 · 3 波共 6 辆" ID="ID_100081" />
+      <node TEXT="合作第 2 关 · 5 波共 31 辆" ID="ID_100081" />
 </node>
     <node TEXT="03  砖窑小镇" ID="ID_100082" FOLDED="true" COLOR="#263e56">
 <font SIZE="13" BOLD="true"/>
       <node TEXT="连续射穿砖墙打开侧路，留意新出现的射线" ID="ID_100083" />
-      <node TEXT="合作第 3 关 · 3 波共 6 辆" ID="ID_100084" />
+      <node TEXT="合作第 3 关 · 5 波共 32 辆" ID="ID_100084" />
 </node>
     <node TEXT="04  风车岗哨" ID="ID_100085" FOLDED="true" COLOR="#263e56">
 <font SIZE="13" BOLD="true"/>
       <node TEXT="利用四组钢墙转角交替掩护" ID="ID_100086" />
-      <node TEXT="合作第 4 关 · 3 波共 9 辆" ID="ID_100087" />
+      <node TEXT="合作第 4 关 · 6 波共 42 辆" ID="ID_100087" />
 </node>
     <node TEXT="05  蓝湾船坞" ID="ID_100088" FOLDED="true" COLOR="#263e56">
 <font SIZE="13" BOLD="true"/>
       <node TEXT="水面能过炮弹，隔水封锁比追车更有效" ID="ID_100089" />
-      <node TEXT="合作第 5 关 · 3 波共 9 辆" ID="ID_100090" />
+      <node TEXT="合作第 5 关 · 6 波共 43 辆" ID="ID_100090" />
 </node>
     <node TEXT="06  峡谷车站" ID="ID_100091" FOLDED="true" COLOR="#263e56">
 <font SIZE="13" BOLD="true"/>
       <node TEXT="穿过平行钢轨墙，控制中央换道口" ID="ID_100092" />
-      <node TEXT="合作第 6 关 · 3 波共 9 辆" ID="ID_100093" />
+      <node TEXT="合作第 6 关 · 6 波共 44 辆" ID="ID_100093" />
 </node>
     <node TEXT="07  蜂巢堡垒" ID="ID_100094" FOLDED="true" COLOR="#263e56">
 <font SIZE="13" BOLD="true"/>
       <node TEXT="从交错掩体间开路，掩护队友突破内圈" ID="ID_100095" />
-      <node TEXT="合作第 7 关 · 3 波共 12 辆" ID="ID_100096" />
+      <node TEXT="合作第 7 关 · 7 波共 56 辆" ID="ID_100096" />
 </node>
     <node TEXT="08  潮汐湿地" ID="ID_100097" FOLDED="true" COLOR="#263e56">
 <font SIZE="13" BOLD="true"/>
       <node TEXT="沿岸换线，避免两车被水道分开" ID="ID_100098" />
-      <node TEXT="合作第 8 关 · 3 波共 12 辆" ID="ID_100099" />
+      <node TEXT="合作第 8 关 · 7 波共 57 辆" ID="ID_100099" />
 </node>
     <node TEXT="09  熔炉要塞" ID="ID_100100" FOLDED="true" COLOR="#263e56">
 <font SIZE="13" BOLD="true"/>
       <node TEXT="先清快车，再从两个方向夹击重甲" ID="ID_100101" />
-      <node TEXT="合作第 9 关 · 3 波共 12 辆" ID="ID_100102" />
+      <node TEXT="合作第 9 关 · 7 波共 58 辆" ID="ID_100102" />
 </node>
     <node TEXT="10  极光核心" ID="ID_100103" FOLDED="true" COLOR="#263e56">
 <font SIZE="13" BOLD="true"/>
       <node TEXT="轮流回防，集中火力迎击最后一波指挥车" ID="ID_100104" />
-      <node TEXT="合作第 10 关 · 3 波共 15 辆，含指挥车" ID="ID_100105" />
+      <node TEXT="合作第 10 关 · 8 波共 72 辆，含指挥车" ID="ID_100105" />
 </node>
 </node>
   <node TEXT="暂停、反馈与进度" ID="ID_100106" POSITION="top_or_left" STYLE="bubble" COLOR="#4a5671">

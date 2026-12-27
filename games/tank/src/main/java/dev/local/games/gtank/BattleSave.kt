@@ -8,7 +8,7 @@ import java.io.DataInputStream
 // No gestures or audio/particle state survive leaving a battle.
 internal fun Arena.checkpoint(countdown: Int): String? {
     if (result != null) return null
-    return Checkpoint.encode("tank/1") {
+    return Checkpoint.encode("tank/2") {
         writeUTF(mode.name)
         writeInt(level)
         writeInt(countdown)
@@ -17,6 +17,14 @@ internal fun Arena.checkpoint(countdown: Int): String? {
         writeInt(phase)
         writeInt(wave)
         writeInt(waveDelay)
+        writeInt(sent)
+        writeInt(nextBatch)
+        writeInt(baseGuardUntil)
+        writeInt(pickups)
+        for (supply in supplies) {
+            writeUTF(supply.boost.name)
+            writeInt(supply.readyAt)
+        }
         writeInt(kills)
         writeInt(hits)
         writeInt(volleys)
@@ -37,6 +45,11 @@ internal fun Arena.checkpoint(countdown: Int): String? {
             writeInt(tank.shield)
             writeInt(tank.cooldown)
             writeInt(tank.wait)
+            writeInt(tank.repair)
+            writeInt(tank.cover)
+            writeUTF(tank.lastPickup?.name.orEmpty())
+            writeInt(tank.pickedAt)
+            tank.buffs.forEach { writeInt(it) }
         }
         writeInt(shots.size)
         for (shot in shots) {
@@ -45,6 +58,7 @@ internal fun Arena.checkpoint(countdown: Int): String? {
             writeFloat(shot.y)
             writeFloat(shot.facing.x)
             writeFloat(shot.facing.y)
+            writeInt(shot.damage)
         }
     }
 }
@@ -54,7 +68,10 @@ private fun DataInputStream.vector() = Vector(finite(),finite()).also {
 }
 
 internal fun loadBattle(value: String?, fields: List<Field>, unlocked: Int) =
-    Checkpoint.decode(value, "tank/1") {
+    readBattle(value, fields, unlocked, 2) ?: readBattle(value, fields, unlocked, 1)
+
+private fun readBattle(value: String?, fields: List<Field>, unlocked: Int, version: Int) =
+    Checkpoint.decode(value, "tank/$version") {
         val mode = Mode.valueOf(readUTF())
         val level = intIn(fields.indices)
         require(mode != Mode.TEAM || level < unlocked)
@@ -65,13 +82,30 @@ internal fun loadBattle(value: String?, fields: List<Field>, unlocked: Int) =
         require(tiles.length == CELLS)
         for (i in tiles.indices) {
             val original = arena.tiles[i]
+            // Old maps used plain ground where the new terrain and supply tiles stand.
+            if (version == 1 && tiles[i] == '.' && original in GROUND) continue
             require(tiles[i] == original || (original == 'b' && tiles[i] == '.'))
             arena.tiles[i] = tiles[i]
         }
         arena.ticks = intIn(0..Int.MAX_VALUE)
         arena.phase = intIn(0 until STEPS)
-        arena.wave = intIn(0..3)
-        arena.waveDelay = intIn(0..59)
+        arena.wave = intIn(0..arena.plan.waves)
+        arena.waveDelay = intIn(0..4 * TICKS_PER_SECOND)
+        if (version >= 2) {
+            arena.sent = intIn(0..arena.plan.size(arena.wave))
+            arena.nextBatch = readInt()
+            arena.baseGuardUntil = readInt()
+            arena.pickups = readInt()
+            for (supply in arena.supplies) {
+                supply.boost = Boost.valueOf(readUTF())
+                supply.readyAt = readInt()
+            }
+        } else if (arena.team && arena.wave > 0) {
+            // Legacy waves released all enemies at once.
+            arena.sent = 2 + level / 3
+            arena.nextBatch = arena.ticks + arena.waveDelay
+            arena.waveDelay = 0
+        }
         arena.kills = readInt()
         arena.hits = readInt()
         arena.volleys = readInt()
@@ -99,9 +133,18 @@ internal fun loadBattle(value: String?, fields: List<Field>, unlocked: Int) =
             tank.shield = intIn(0..40)
             tank.cooldown = intIn(0..kind.reload)
             tank.wait = intIn(0..kind.step)
+            if (version >= 2) {
+                tank.repair = intIn(0..TICKS_PER_SECOND)
+                tank.cover = intIn(0..4 * TICKS_PER_SECOND)
+                tank.lastPickup = readUTF().takeIf { it.isNotEmpty() }?.let { Boost.valueOf(it) }
+                tank.pickedAt = readInt()
+                for (boost in Boost.entries) {
+                    tank.buffs[boost.ordinal] = intIn(0..boost.seconds * TICKS_PER_SECOND)
+                }
+            }
         }
         repeat(intIn(0..512)) {
-            arena.shots += Shot(intIn(0..2), finite(), finite(), vector())
+            arena.shots += Shot(intIn(0..2), finite(), finite(), vector(), if (version >= 2) intIn(1..2) else 1)
         }
         arena to countdown
     }
