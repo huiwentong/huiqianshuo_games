@@ -6,7 +6,7 @@ import dev.local.gameapi.finite
 import dev.local.gameapi.intIn
 
 internal enum class Stage { READY, RUNNING, PAUSED, WON, LOST }
-internal enum class Gift(val symbol: String) { WIDE("↔"), LIFE("+"), FIRE("穿"), SHIELD("盾") }
+internal enum class Gift { WIDE, LIFE, FIRE, SHIELD }
 internal class Drop(val gift: Gift, val x: Float, var y: Float)
 internal class Tile(val x: Float, val y: Float, val color: Int, var hits: Int, val gift: Gift?,
                     val star: Boolean = false, val burst: Boolean = false, val crown: Boolean = false)

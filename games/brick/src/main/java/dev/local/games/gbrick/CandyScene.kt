@@ -52,7 +52,6 @@ internal class CandyScene(
     private var flash = 0f
     private var flashText = ""
     private var flashX = 0f
-    private var flashY = 0f
 
     init { bind(initial) }
 
@@ -75,7 +74,6 @@ internal class CandyScene(
                 flash = .5f
                 flashText = "${round.combo} 连击"
                 flashX = x.coerceIn(56f, 304f)
-                flashY = y+32
             }
         }
         game.caught = { sound(ToneGenerator.TONE_PROP_ACK) }
@@ -213,36 +211,113 @@ internal class CandyScene(
         drawBitmap(atlas,src[index],target,paint)
     }
 
-    private fun Canvas.candy(t: Tile) {
-        val x = t.x + 18
-        val y = t.y + 9
-        box(t.x+.7f,t.y+2,35f,18f,0x52460830,5f)
-        sprite(t.color,t.x,t.y,36f,18f)
-        when {
-            t.star -> star(x,y,8f)
-            t.crown -> {
-                box(x-14,y-6,28f,13f,0xff79294b.toInt(),5f)
-                label("♛",x-5,y,13f,gold)
-                label(t.hits.toString(),x+6,y,11f,cream)
+    // Local coordinates are relative to the brick centre. Leave a gutter between
+    // adjacent silhouettes and keep the original 36 x 18 collision box.
+    private fun outline(vararg points: Int) = Path().apply {
+        moveTo(points[0].toFloat(),points[1].toFloat())
+        for (i in 2 until points.size step 2) lineTo(points[i].toFloat(),points[i+1].toFloat())
+        close()
+    }
+
+    private val wings = outline(-18,0, -11,-9, -11,-6, 11,-6, 11,-9, 18,0,
+        11,9, 11,6, -11,6, -11,9)
+    private val pearls = Path().apply { addRoundRect(-17f,-8f,17f,8f,8f,8f,Path.Direction.CW) }
+    private val bolt = outline(-12,-9, 18,-9, 13,-1, 17,-1, 9,9, -18,9, -13,1, -17,1)
+    private val shield = outline(-17,-9, 17,-9, 16,3, 11,7, 0,10, -11,7, -16,3)
+    private val pop = outline(-18,-8, -11,-6, -8,-10, -3,-6, 0,-10, 4,-6, 9,-10, 11,-6, 18,-8,
+        15,-2, 18,1, 15,3, 17,8, 10,6, 7,10, 2,6, -2,10, -6,6, -11,10, -12,6, -18,8, -15,2, -18,0, -15,-3)
+    private val crown = outline(-17,-8, -9,-4, 0,-10, 9,-4, 17,-8, 15,8, -15,8)
+
+    private fun Canvas.frame(shape: Path, rim: Int, edge: Int) {
+        paint.strokeJoin = Paint.Join.ROUND
+        paint.style = Paint.Style.FILL_AND_STROKE
+        paint.strokeWidth = 2f
+        paint.color = edge
+        drawPath(shape,paint)
+        paint.style = Paint.Style.FILL
+        paint.color = rim
+        drawPath(shape,paint)
+    }
+
+    private fun Canvas.reward(gift: Gift, color: Int) {
+        when (gift) {
+            Gift.WIDE -> {
+                frame(wings,0xff67ffe0.toInt(),0xff005e60.toInt())
+                sprite(color,-10f,-5.5f,20f,11f)
+                dot(-13f,0f,1.5f,Color.WHITE)
+                dot(13f,0f,1.5f,Color.WHITE)
             }
-            t.hits > 1 -> {
-                box(x-14,y-5,28f,10f,0xff61271a.toInt(),3f)
-                repeat(3) { box(x-12+it*8.5f,y-4,7f,6f,0xffa75631.toInt(),1.5f) }
+            Gift.LIFE -> {
+                frame(pearls,0xfffd5098.toInt(),0xff92214f.toInt())
+                sprite(color,-12f,-6f,24f,12f)
+                for (i in -2..2) {
+                    dot(i*5.6f,-7f,2.3f,berry)
+                    dot(i*5.6f,7f,2.3f,berry)
+                    dot(i*5.6f,-7f,1.7f,0xffffe1ef.toInt())
+                    dot(i*5.6f,7f,1.7f,0xffffe1ef.toInt())
+                }
+                dot(-15f,0f,2f,Color.WHITE)
+                dot(15f,0f,2f,Color.WHITE)
             }
-            t.burst -> {
-                dot(x,y,7.5f,cream)
-                dot(x,y,6f,berry)
-                label("!",x,y,11f,Color.WHITE)
+            Gift.FIRE -> {
+                frame(bolt,0xffffed47.toInt(),0xffc44300.toInt())
+                skew(-.33f,0f)
+                sprite(color,-11f,-6f,22f,12f)
+                box(-14f,1f,1.5f,6f,Color.WHITE)
+                box(12.5f,-7f,1.5f,6f,Color.WHITE)
             }
-            t.gift != null -> token(x,y,t.gift,7.5f)
+            Gift.SHIELD -> {
+                frame(shield,0xff54caff.toInt(),0xff193d92.toInt())
+                sprite(color,-13f,-7f,26f,11f)
+                box(-12f,-8f,24f,1.4f,Color.WHITE)
+                dot(0f,6.4f,2f,Color.WHITE)
+            }
         }
     }
 
-    private fun Canvas.token(x: Float, y: Float, gift: Gift, r: Float) {
-        dot(x,y+r*.09f,r,0xff9a480c.toInt())
-        dot(x,y,r,0xfffff5b1.toInt())
-        dot(x,y,r*.84f,gold)
-        label(gift.symbol,x,y,r*1.28f,chocolate)
+    private fun Canvas.candy(t: Tile) {
+        save()
+        translate(t.x+18,t.y+9)
+        box(-17f,-7f,34f,18f,0x52460830,5f)
+        when {
+            t.gift != null -> reward(t.gift,t.color)
+            t.burst -> {
+                frame(pop,0xffff4a38.toInt(),0xff8b2142.toInt())
+                box(-14f,-6f,28f,12f,cream,5f)
+                sprite(t.color,-12f,-5f,24f,10f)
+            }
+            t.crown -> {
+                frame(crown,gold,0xff823717.toInt())
+                sprite(t.color,-13f,-3.5f,26f,8f)
+                box(-13f,4f,26f,4f,0xff922152.toInt(),2f)
+                repeat(t.hits) { dot((it-(t.hits-1)/2f)*7,6f,1.75f,cream) }
+            }
+            t.star -> {
+                sprite(t.color,-18f,-9f,36f,18f)
+                star(0f,0f,8f)
+            }
+            t.hits > 1 -> {
+                box(-18f,-9f,36f,18f,0xff61271a.toInt(),5f)
+                sprite(t.color,-14f,-5f,28f,10f)
+                repeat(4) {
+                    box(-15f+it*7.7f,-8f,6.5f,3f,0xffbc6d42.toInt(),1f)
+                    box(-15f+it*7.7f,5f,6.5f,3f,0xffbc6d42.toInt(),1f)
+                }
+            }
+            else -> sprite(t.color,-18f,-9f,36f,18f)
+        }
+        restore()
+    }
+
+    private fun Canvas.falling(drop: Drop) {
+        save()
+        translate(drop.x,drop.y)
+        dot(0f,-18f,2f,0x66fff2b1)
+        dot(0f,-12f,3.5f,0xaafff2b1.toInt())
+        dot(0f,0f,13f,0x7ffff2b1)
+        scale(.7f,1f)
+        reward(drop.gift,2)
+        restore()
     }
 
     private fun Canvas.playfield() {
@@ -252,10 +327,10 @@ internal class CandyScene(
         scale(1f,444f/478f)
         translate(0f,-112f)
         for (t in game.tiles) candy(t)
-        for (drop in game.drops) token(drop.x,drop.y,drop.gift,11f)
+        for (drop in game.drops) falling(drop)
         for (p in sparks) dot(p.x,p.y,p.life*8f,p.color)
         if (flash > 0) {
-            val y = flashY + flash*28
+            val y = 338f + flash*28
             box(flashX-33,y-10,66f,20f,0xdd722546.toInt(),10f)
             label(flashText,flashX,y,13f,cream)
         }
@@ -353,27 +428,34 @@ internal class CandyScene(
         action(488f,"返回")
     }
 
+    private val examples = listOf(
+        Tile(0f,0f,5,1,Gift.WIDE) to "加宽 12 秒",
+        Tile(0f,0f,5,1,Gift.LIFE) to "生命 +1",
+        Tile(0f,0f,5,1,Gift.FIRE) to "穿透 6 秒",
+        Tile(0f,0f,5,1,Gift.SHIELD) to "防漏 1 次",
+        Tile(0f,0f,3,1,null,burst=true) to "爆破八格",
+        Tile(0f,0f,3,2,null) to "巧克力壳",
+        Tile(0f,0f,3,1,null,star=true) to "星星目标",
+        Tile(0f,0f,3,3,null,crown=true) to "皇冠三层"
+    )
+
     private fun Canvas.guide() {
         card(155f,401f)
-        label("玩转糖果",180f,187f,21f,berry)
-        label("左右拖动挡板，用两端改变球路",180f,222f,15f)
-        label("看下方目标，完成即可解锁下一关",180f,247f,14f)
-        label("击中感叹号，炸开周围八格",180f,272f,14f)
-        label("金色道具要用挡板接住",180f,307f,16f,berry)
-        Gift.entries.forEachIndexed { i,gift ->
-            val x = 76f+i%2*124
-            val y = 340f+i/2*35
-            token(x,y,gift,11f)
-            label(when (gift) {
-                Gift.WIDE -> "加宽 12 秒"
-                Gift.LIFE -> "生命 +1"
-                Gift.FIRE -> "穿透 6 秒"
-                Gift.SHIELD -> "防漏 1 次"
-            },x+53,y,13f)
+        label("玩转糖果",180f,181f,20f,berry)
+        label("左右拖动挡板，用两端改变球路",180f,209f,14f)
+        label("看外框认奖励，用挡板接住",180f,239f,15f,berry)
+        label("特殊果冻",180f,333f,15f,berry)
+        examples.forEachIndexed { i,(tile,text) ->
+            val x = 74f + i%2*130
+            val y = 268f + i/2*32 + if (i >= 4) 32 else 0
+            save()
+            translate(x-18,y-9)
+            candy(tile)
+            restore()
+            label(text,x+62,y,13f)
         }
-        label("怎样拿三星？",180f,414f,16f,berry)
-        label("过关、不漏球、三连击各得一星",180f,441f,14f)
-        label("球回到挡板前，击中三次就算三连击",180f,464f,13f)
+        label("过关、不漏球、三连击各得一星",180f,435f,14f,berry)
+        label("球回到挡板前，击中三次就算三连击",180f,460f,13f)
         action(488f,"知道了")
     }
 

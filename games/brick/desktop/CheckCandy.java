@@ -78,6 +78,11 @@ final class CheckCandy {
         scene.getGame().setFire(6f);
         for (int i=0; i<35; i++) scene.advance(1/60f);
         save("effects");
+        for (Gift gift : Gift.values()) {
+            scene.getGame().getDrops().add(new Drop(gift, 72 + 72*gift.ordinal(), 362));
+        }
+        save("rewards");
+        scene.getGame().getDrops().clear();
         Arcade round = scene.getGame();
         round.setShield(false);
         round.setLives(1);
