@@ -7,7 +7,8 @@ internal class FingerStrokes<T>(
     private val create: (Float, Float, Boolean) -> T,
     private val extend: (T, Float, Float) -> Unit,
     private val finish: (T, Boolean) -> Unit,
-    private val smooth: (T) -> Boolean = { true }
+    private val smooth: (T) -> Boolean = { true },
+    private val keepTip: (T) -> Boolean = { false }
 ) {
     private class Finger<T>(val stroke: T, val x: Float, val y: Float, val unit: Float) {
         val tip = LazyTip(x,y,6*unit)
@@ -26,11 +27,12 @@ internal class FingerStrokes<T>(
 
     fun sample(id: Int, x: Float, y: Float, last: Boolean = false) {
         val finger = fingers[id] ?: return
+        if (last && keepTip(finger.stroke) && x == finger.lastX && y == finger.lastY) return
         finger.lastX = x
         finger.lastY = y
         if (!finger.moving && hypot(x-finger.x,y-finger.y) < 4f * finger.unit) return
         finger.moving = true
-        if (last || !smooth(finger.stroke)) {
+        if ((last && !keepTip(finger.stroke)) || !smooth(finger.stroke)) {
             extend(finger.stroke,x,y)
         } else {
             finger.tip.follow(x,y)
@@ -51,7 +53,7 @@ internal class FingerStrokes<T>(
     fun finishAll() {
         // An interrupted gesture should not erase lines already visible on paper.
         for (finger in fingers.values) {
-            if (finger.moving) extend(finger.stroke,finger.lastX,finger.lastY)
+            if (finger.moving && !keepTip(finger.stroke)) extend(finger.stroke,finger.lastX,finger.lastY)
             finish(finger.stroke,false)
         }
         fingers.clear()

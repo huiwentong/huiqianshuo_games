@@ -34,7 +34,8 @@ class Paper(context: Context) : View(context) {
         create = { x,y,solo -> Gesture(x,y,takeTap(x,y,solo)) },
         extend = { stroke,x,y -> stroke.advance(x,y) },
         finish = { stroke,canTap -> complete(stroke,canTap) },
-        smooth = { it.kind != Tool.STAMP }
+        smooth = { it.kind != Tool.STAMP },
+        keepTip = { it.liveTip }
     )
     private var eventTime = 0L
     // Remove all held islands before drawing any previews. This lets two
@@ -184,6 +185,7 @@ class Paper(context: Context) : View(context) {
 
     private inner class Gesture(val x: Float, val y: Float, var first: Gesture?) {
         val kind = tool
+        val liveTip = kind == Tool.BRUSH && brush in 0..1
         val color = ink
         private val index = shape
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = ink }

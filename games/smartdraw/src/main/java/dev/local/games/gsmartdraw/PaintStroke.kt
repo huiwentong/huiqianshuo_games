@@ -9,6 +9,7 @@ internal class Patch(val x: Int, val y: Int) {
     val ink = IntArray(TILE*TILE)
     var source: IntArray? = null
     var dirty = false
+    var dry: IntArray? = null
 }
 
 // Sparse transparent tiles keep the preview and the final mark identical.
@@ -22,7 +23,12 @@ internal class PaintStroke(
     private val rgb = color and 0xffffff
     private val columns = (w+TILE-1)/TILE
     private val grid = arrayOfNulls<Patch>(columns*((h+TILE-1)/TILE))
-    val patches = mutableListOf<Patch>()
+    private val tiles = mutableListOf<Patch>()
+    val patches: List<Patch>
+        get() {
+            renderTip()
+            return tiles
+        }
     var marked = false
         private set
     private val random = Random(x.toBits() xor y.toBits() xor color)
@@ -32,13 +38,36 @@ internal class PaintStroke(
     private var py = y
     private var flow = .55f
     private data class Mark(val x: Float,val y: Float,val pressure: Float,val distance: Float)
-    private val marks = if (style == 0 || style == 1) mutableListOf<Mark>() else null
+    private val live = style == 0 || style == 1
+    private val tail = ArrayDeque<Mark>()
+    private val tailLength = width * if (style == 0) 2.6f else 1.15f
+    private val wet = mutableListOf<Patch>()
+    private val buffers = ArrayDeque<IntArray>()
+    private var previewing = false
+    private var tipDirty = false
+    private var tangentX = 0f
+    private var tangentY = 0f
     private var travel = 0f
     private var next = 0f
     private var ended = false
     private val radius = ceil(width/2).toInt().coerceAtLeast(1)
     private val diameter = 2*radius+1
     private val pigment = if (style==SMUDGE) IntArray(diameter*diameter) else IntArray(0)
+    // Increase overlap at low strength; scale pickup and deposition together
+    // so denser sampling does not turn the gentle preset into a strong pull.
+    private val wetStep = (width*.095f).coerceIn(1f,when {
+        strength <= .3f -> 1f
+        strength <= .55f -> 2f
+        else -> 4f
+    })
+    private val rate = sqrt(wetStep/max(1f,width*.095f))
+    private val reload = (.035f+.42f*(1-strength))*rate
+    private val mask = FloatArray(pigment.size) { i ->
+        val u = i%diameter-radius
+        val v = i/diameter-radius
+        val t = max(0f,1f-(u*u+v*v).toFloat()/(radius*radius))
+        t*t*(3-2*t)*strength*rate
+    }
     private var wetX = x.roundToInt()
     private var wetY = y.roundToInt()
     private val fibers = FloatArray(17) { .45f + random.nextFloat()*.55f }
@@ -46,18 +75,67 @@ internal class PaintStroke(
     init {
         if (style == SMUDGE) smear(wetX,wetY,true)
         else {
-            dab(x,y,flow)
+            dab(x,y,flow * when(style) { 0 -> .44f; 1 -> .68f; else -> 1f })
             next = spacing()
         }
     }
 
     private fun patch(x: Int,y: Int): Patch {
         val i = (y/TILE)*columns+x/TILE
-        return grid[i] ?: Patch(x/TILE*TILE,y/TILE*TILE).also {
+        val tile = grid[i] ?: Patch(x/TILE*TILE,y/TILE*TILE).also {
             grid[i] = it
-            patches.add(it)
+            tiles.add(it)
             if (read != null) it.source = IntArray(TILE*TILE).also { buf -> read.invoke(it,buf) }
         }
+        if (previewing && tile.dry == null) {
+            tile.dry = tile.ink.copyInto(buffers.removeLastOrNull() ?: IntArray(TILE*TILE))
+            wet.add(tile)
+        }
+        return tile
+    }
+
+    // Only the last few brush widths are still forming. Restore that small
+    // overlay before extending, leaving all earlier samples permanently inked.
+    private fun resumeTip() {
+        for (tile in wet) {
+            val dry = checkNotNull(tile.dry)
+            dry.copyInto(tile.ink)
+            buffers.addLast(dry)
+            tile.dry = null
+            tile.dirty = true
+        }
+        wet.clear()
+        tipDirty = true
+    }
+
+    private fun renderTip() {
+        if (!tipDirty) return
+        previewing = true
+        val end = travel
+        val length = min(end*.43f,tailLength)
+        for (mark in tail) {
+            travel = mark.distance
+            val t = ((end-travel)/length).coerceIn(0f,1f)
+            val taper = if (style == 0) .05f+.95f*t else .26f+.74f*t
+            dab(mark.x,mark.y,mark.pressure*taper)
+        }
+        travel = end
+        previewing = false
+        tipDirty = false
+    }
+
+    private fun sample(x: Float,y: Float,p: Float) {
+        if (!live) return dab(x,y,p)
+        val head = sqrt(min(1f,travel/(width*.92f)))
+        val onset = if (style == 0) .44f+.56f*head else .68f+.32f*head
+        tail.addLast(Mark(x,y,p*onset,travel))
+        val end = travel
+        while (end-tail.first().distance >= tailLength) {
+            val mark = tail.removeFirst()
+            travel = mark.distance
+            dab(mark.x,mark.y,mark.pressure)
+        }
+        travel = end
     }
 
     private fun spot(cx: Float,cy: Float,r: Float,opacity: Float,soft: Float) {
@@ -85,8 +163,8 @@ internal class PaintStroke(
 
     private fun mix(a: Int,b: Int,t: Float): Int {
         val u = (t*256).roundToInt().coerceIn(0,256)
-        val rb = (((a and 0xff00ff)*(256-u)+(b and 0xff00ff)*u) ushr 8) and 0xff00ff
-        val g = (((a and 0xff00)*(256-u)+(b and 0xff00)*u) ushr 8) and 0xff00
+        val rb = (((a and 0xff00ff)*(256-u)+(b and 0xff00ff)*u+0x800080) ushr 8) and 0xff00ff
+        val g = (((a and 0xff00)*(256-u)+(b and 0xff00)*u+0x8000) ushr 8) and 0xff00
         return -0x1000000 or rb or g
     }
 
@@ -102,39 +180,37 @@ internal class PaintStroke(
             for (u in -radius..radius) {
                 val x = cx+u
                 if (x !in 0 until w) continue
-                val falloff = 1f-(u*u+v*v).toFloat()/(radius*radius)
-                if (falloff <= 0f) continue
+                val j = (v+radius)*diameter+u+radius
+                val weight = mask[j]
+                if (weight <= 0f) continue
                 val tile = patch(x,y)
                 val i = (y-tile.y)*TILE+x-tile.x
                 val under = if (tile.ink[i]!=0) tile.ink[i] else tile.source!![i]
-                val j = (v+radius)*diameter+u+radius
                 val carried = pigment[j]
                 if (pickup || carried == 0) {
                     pigment[j] = under
                     continue
                 }
-                val weight = falloff*falloff*(3-2*falloff)
-                val result = mix(under,carried,strength*weight)
+                if (under == carried) continue
+                val result = mix(under,carried,weight)
                 if (result != under) {
                     tile.ink[i] = result
                     tile.dirty = true
                     marked = true
                 }
-                pigment[j] = mix(carried,under,.035f+.42f*(1-strength))
+                pigment[j] = mix(carried,under,reload)
             }
         }
     }
 
-    private fun spacing() = max(.65f,width*when(style) {
+    private fun spacing() = if (style == SMUDGE) wetStep else max(.65f,width*when(style) {
         1 -> .038f
         2 -> .11f
         3 -> 1.28f
-        SMUDGE -> .095f
         else -> .068f
     })
 
     private fun dab(x: Float,y: Float,p: Float) {
-        marks?.takeUnless { ended }?.add(Mark(x,y,p,travel))
         val r = width*.5f*p
         when (style) {
             0 -> spot(x,y,r,.84f,.25f)
@@ -168,7 +244,19 @@ internal class PaintStroke(
         if (ended || (x == lastX && y == lastY)) return
         val target = ((1.17f-.68f*speed/(speed+470f))*sqrt(pressure.coerceIn(.2f,1.4f))).coerceIn(.24f,1.22f)
         val ease = 1f-exp(-hypot(x-lastX,y-lastY)/width)
-        curve((lastX+x)/2,(lastY+y)/2,flow+(target-flow)*ease)
+        val pressureNow = flow+(target-flow)*ease
+        if (live) {
+            resumeTip()
+            // A causal quadratic reaches this frame's tip, without holding
+            // the last half-segment back until the pointer-up event.
+            val dx = x-lastX
+            val dy = y-lastY
+            val length = hypot(dx,dy)
+            val blend = if (dx*tangentX+dy*tangentY > 0f) .36f*length else 0f
+            curve(x,y,pressureNow,lastX+tangentX*blend,lastY+tangentY*blend)
+            tangentX = dx/length
+            tangentY = dy/length
+        } else curve((lastX+x)/2,(lastY+y)/2,pressureNow)
         lastX = x
         lastY = y
     }
@@ -176,44 +264,25 @@ internal class PaintStroke(
     fun finish() {
         if (ended) return
         ended = true
+        if (live) return // The last displayed tip is already the final mark.
         curve(lastX,lastY,flow)
         if (style==SMUDGE) smear(lastX.roundToInt(),lastY.roundToInt(),false)
-        val path = marks ?: return
-        val total = travel
-        if (total < width*.55f || path.size < 4) return
-        // Touch screens usually release without tapering pressure. Shape the
-        // envelope by travelled length so even a slow lift gets a fine tip.
-        for (patch in patches) {
-            patch.ink.fill(0)
-            patch.dirty = true
-        }
-        val tail = min(total*.43f,width*if (style==0) 2.6f else 1.15f)
-        val head = min(total*.3f,width*.92f)
-        for (mark in path) {
-            travel = mark.distance
-            val start = (travel/head).coerceIn(0f,1f)
-            val end = ((total-travel)/tail).coerceIn(0f,1f)
-            val envelope = if (style == 0) (.32f+.68f*sqrt(start))*(.04f+.96f*end)
-                else (.68f+.32f*start)*(.26f+.74f*end)
-            dab(mark.x,mark.y,mark.pressure*envelope)
-        }
-        path.clear()
     }
 
-    private fun curve(x: Float,y: Float,target: Float) {
+    private fun curve(x: Float,y: Float,target: Float,cx: Float = lastX,cy: Float = lastY) {
         val sx = px
         val sy = py
-        val count = ceil((hypot(lastX-sx,lastY-sy)+hypot(x-lastX,y-lastY))/max(1.5f,width*.15f)).toInt().coerceAtLeast(1)
+        val count = ceil((hypot(cx-sx,cy-sy)+hypot(x-cx,y-cy))/max(1.5f,width*.15f)).toInt().coerceAtLeast(1)
         for (i in 1..count) {
             val t = i.toFloat()/count
             val q = 1f-t
-            val a = sx*q*q+2*lastX*t*q+x*t*t
-            val b = sy*q*q+2*lastY*t*q+y*t*t
+            val a = sx*q*q+2*cx*t*q+x*t*t
+            val b = sy*q*q+2*cy*t*q+y*t*t
             val length = hypot(a-px,b-py)
             while (length > 0f && next <= length) {
                 val f = next/length
                 travel += next
-                dab(px+(a-px)*f,py+(b-py)*f,flow+(target-flow)*(i-1+f)/count)
+                sample(px+(a-px)*f,py+(b-py)*f,flow+(target-flow)*(i-1+f)/count)
                 travel -= next
                 next += spacing()
             }
