@@ -1,0 +1,19 @@
+# 糖果云朵素材
+
+使用内置 image_gen，以选定的糖果云朵 B 版概念图为参考。最终文件均保存到 [drawable-nodpi](../src/main/res/drawable-nodpi/)。生成后的 PNG 以 WebP 格式打包。文字、星级、道具标识和动态数据由 Canvas 绘制，底图仅保留标题。图集源矩形在 CandyScene.kt 的 src 数组中，替换图集后需重新核对裁切和透明边缘。
+
+## 游戏底图 brick_candy_board.webp
+
+Edit this exact image to be an EMPTY reusable game interface background, same portrait 9:16 aspect, preserve strawberry cream piped Chinese title "打砖块" at top center exactly. Keep cookie button bases top left and right, beige scoreboard strip below title, striped candy cane borders, pink clouds and dessert ornaments. Remove ALL text, icons, numbers, hearts and dividers except the title 打砖块 itself. Leave both buttons and score strip completely blank. Clear the purple game board completely: remove ALL bricks, ball, paddle, gold token, particles, trails, shadows. The whole central area between the candy cane frame must be uninterrupted plain matte muted grape purple felt. Keep bottom beige cookie instruction plaque completely blank, no arrows. Match reference composition exactly. This is for layering real interactive game elements in code.
+
+## 果冻和挡板图集 brick_candy_atlas.webp
+
+Create a clean transparent PNG sprite atlas using this candy game screenshot as material reference only. NO background or UI or writing. Square image, exactly FOUR evenly spaced horizontal rows, centered objects with transparent padding on every side, NO overlaps. Straight front orthographic view. Rows 1-3 form a 2 column by 3 row grid of SIX equally sized 2:1 wide rounded rectangular glossy translucent fruit gummy bricks with subtle embossed fruit pieces INSIDE, plump bevel and sharp bright highlights exactly like the screenshot. Row 1 strawberry red brick and tangerine orange brick. Row 2 lemon yellow brick and lime green brick. Row 3 blueberry sky blue brick and grape purple brick. Row 4 only ONE long thin horizontal mint macaron paddle with pale pink glossy icing drizzled on top and sprinkles, flat straight ends softly rounded, about 6:1 aspect. No plates, no text, no extra elements, no drop shadows. Distinct isolated assets on genuine transparent background.
+
+## 大厅图标 brick_candy_icon.webp
+
+Create a polished square edge-to-edge game launcher illustration for this candy brick breaker. NO TEXT, no numbers, no UI. Tight dramatic close-up, 2.5D tactile glossy toys, one strong silhouette. Upper half 2 rows of 3 oversized shiny red, orange, lemon, green, sky blue, violet rounded rectangular translucent gummy fruit bricks, one exploding into juicy jewel candy shards at impact. Single glossy ivory sugar ball with bright motion trail flying up diagonally from one long mint macaron paddle with pink icing and confetti sprinkles at the bottom. High contrast rich berry purple background with subtle radial rays and tiny stars. Clean, very readable when tiny. No frame or margins. Full bleed square.
+
+## 屏幕边缘背景 brick_candy_clouds.webp
+
+Create a wide 16:9 landscape environment for the margins behind a portrait mobile game. Reference only for palette and materials, do NOT include any game board, UI, letters, numbers or logo. A whimsical candy cloud landscape seen from high among fluffy marshmallow clouds, in the same soft 3D handcrafted strawberry icing and jelly toy style. Dreamy warm peach and salmon pink sky with layers of soft off-white whipped cream clouds. The lower left and lower right thirds have rounded little biscuit hills with icing, large ripe strawberries, two or three mint and pink macaron candies, a candy stripe lollipop and pastel sprinkles tucked into the cloud banks. Upper left and upper right mostly quiet sky and a few tiny floating star sprinkles. The center third must be quiet empty pink sky, as the game will cover it. Full bleed. Beautiful soft shading and tactile tiny details but low contrast so it won't distract. Absolutely no text, no faces, no menus.

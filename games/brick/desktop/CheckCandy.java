@@ -1,0 +1,130 @@
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.graphics.Canvas;
+import com.android.ide.common.rendering.api.ILayoutLog;
+import com.android.layoutlib.bridge.Bridge;
+import dev.local.games.gbrick.*;
+import java.io.*;
+import java.lang.reflect.Proxy;
+import java.util.HashMap;
+
+// Renders the real board with Android Studio's desktop Canvas implementation.
+final class CheckCandy {
+    static final String RES = "src/main/res/drawable-nodpi/brick_candy_";
+    static Bitmap board, atlas, clouds;
+    final CandyScene scene;
+    final int w, h;
+    final float scale;
+
+    CheckCandy(int w, int h) {
+        this.w = w;
+        this.h = h;
+        scale = Math.min(w / 360f, h / 640f);
+        scene = new CandyScene(board, atlas, clouds, new Arcade(1, false), 1, new int[21], new int[21]);
+    }
+
+    Touch tap(float x, float y) {
+        return scene.tap(w/2f + (x-180)*scale, h/2f + (y-320)*scale);
+    }
+
+    void save(String name) throws IOException {
+        Bitmap output = Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888);
+        scene.draw(new Canvas(output), w, h);
+        try (FileOutputStream out = new FileOutputStream("build/preview/" + w + "-" + name + ".png")) {
+            if (!output.compress(Bitmap.CompressFormat.PNG, 100, out)) throw new IOException(name);
+        }
+        output.recycle();
+    }
+
+    void checkScreens() throws IOException {
+        save("ready");
+        tap(245,500);
+        save("guide");
+        assert scene.closePanel();
+        tap(180,440);
+        Arcade game = scene.getGame();
+        assert game.getStage() == Stage.RUNNING;
+        for (int i=0; i<24; i++) scene.advance(1/60f);
+        save("play");
+        tap(316,48);
+        assert game.getStage() == Stage.PAUSED;
+        save("pause");
+        tap(180,390);
+        assert game.getStage() == Stage.RUNNING;
+        for (int i=0; i<18000 && game.getStage() == Stage.RUNNING; i++) {
+            assert tap(game.getX()+(float)Math.sin(i*.15f)*21,520) == Touch.DRAG;
+            scene.advance(1/60f);
+        }
+        assert game.getStage() == Stage.WON;
+        assert scene.getStars()[1] == game.getStars();
+        assert scene.getBest()[1] == game.getScore();
+        assert scene.getUnlocked() == 2;
+        save("won");
+        scene.setUnlocked(15);
+        tap(180,390);
+        assert scene.getGame().getLevel() == 2;
+        tap(316,48);
+        save("levels");
+        tap(68,446);
+        assert scene.getGame().getLevel() == 2;
+        tap(292,382);
+        assert scene.getGame().getLevel() == 15;
+        save("crown");
+        tap(112,503);
+        tap(180,445);
+        assert scene.getGame().getVx() < 0;
+        scene.getGame().setShield(true);
+        scene.getGame().setWide(12f);
+        scene.getGame().setFire(6f);
+        for (int i=0; i<35; i++) scene.advance(1/60f);
+        save("effects");
+        Arcade round = scene.getGame();
+        round.setShield(false);
+        round.setLives(1);
+        round.setX(32f);
+        round.setY(556f);
+        round.setVx(0f);
+        round.setVy(round.getSpeed());
+        scene.advance(.2f);
+        assert round.getStage() == Stage.LOST;
+        save("lost");
+        tap(180,390);
+        assert scene.getGame() != round && scene.getGame().getLives() == 3;
+        scene.setUnlocked(20);
+        tap(316,48);
+        tap(292,446);
+        Arcade last = scene.getGame();
+        assert last.getLevel() == 20;
+        save("last");
+        tap(180,445);
+        for (int i=0; i<18000 && last.getStage() == Stage.RUNNING; i++) {
+            scene.drag(w/2f + (last.getX() + (float)Math.sin(i*.15f)*21 - 180)*scale);
+            scene.advance(1/60f);
+        }
+        assert last.getStage() == Stage.WON && scene.getUnlocked() == 20;
+        tap(180,390);
+        tap(68,254);
+        assert scene.getGame().getLevel() == 1;
+        assert scene.getBest()[1] == game.getScore();
+        System.out.println("PASS " + w + "x" + h);
+    }
+
+    public static void main(String[] args) throws Exception {
+        String d = args[0];
+        ILayoutLog log = (ILayoutLog)Proxy.newProxyInstance(CheckCandy.class.getClassLoader(),
+            new Class[]{ILayoutLog.class}, (p,m,v) -> {
+                if (v!=null) for (Object x:v) if (x instanceof Throwable) ((Throwable)x).printStackTrace();
+                return null;
+            });
+        if (!new Bridge().init(new HashMap<>(), new File(d+"/fonts"), d+"/win/lib64",
+                d+"/icu/icudt70l.dat", new String[0], new HashMap<>(), log)) throw new IOException("Layoutlib init");
+        Bridge.prepareThread();
+        board = BitmapFactory.decodeFile(RES+"board.webp");
+        clouds = BitmapFactory.decodeFile(RES+"clouds.webp");
+        atlas = BitmapFactory.decodeFile(RES+"atlas.webp");
+        new CheckCandy(720,1280).checkScreens();
+        new CheckCandy(480,1040).checkScreens();
+        new CheckCandy(1280,800).checkScreens();
+        System.exit(0);
+    }
+}
