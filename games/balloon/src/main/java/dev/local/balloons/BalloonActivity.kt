@@ -43,6 +43,7 @@ class BalloonActivity : ComponentActivity() {
     private val tracks = intArrayOf(R.raw.balloon_story0,R.raw.balloon_story1,R.raw.balloon_story2,R.raw.balloon_story3,R.raw.balloon_story4,R.raw.balloon_story5)
     private var pop = 0
     private var win = 0
+    private lateinit var hitSounds: Map<Kind,Int>
     private var active by mutableStateOf(false)
     private var frame by mutableLongStateOf(0)
     private var resumed = false
@@ -72,12 +73,23 @@ class BalloonActivity : ComponentActivity() {
             prefs.edit().putString("balloons.profile.v1", it).remove(runKey).apply()
         }
         if (records) round.menu(Screen.RECORDS)
-        scene = Scene(round, BitmapFactory.decodeResource(resources,R.drawable.balloon_meadow))
+        scene = Scene(round, BitmapFactory.decodeResource(resources,R.drawable.balloon_meadow),
+            BitmapFactory.decodeResource(resources,R.drawable.balloon_birds),
+            BitmapFactory.decodeResource(resources,R.drawable.balloon_toys))
         val audio = AudioSettings(this)
         scene.music = audio.music
         scene.sound = audio.sound
         pop = pool.load(this,R.raw.balloon_pop,1)
         win = pool.load(this,R.raw.balloon_win,1)
+        hitSounds = mapOf(
+            Kind.BOMB to R.raw.balloon_hit_bomb,
+            Kind.BIRD to R.raw.balloon_hit_star,
+            Kind.CLOCK to R.raw.balloon_hit_clock,
+            Kind.BAD to R.raw.balloon_hit_bad,
+            Kind.LUCK to R.raw.balloon_hit_luck,
+            Kind.BURST to R.raw.balloon_hit_burst,
+            Kind.FLASH to R.raw.balloon_hit_flash
+        ).mapValues { pool.load(this,it.value,1) }
         music = MediaPlayer.create(this,R.raw.balloon_music)?.apply {
             isLooping = true
             setVolume(.27f,.27f)
@@ -125,12 +137,12 @@ class BalloonActivity : ComponentActivity() {
                         audio.sound = scene.sound
                         syncAudio()
                     }
-                    if (scene.popped) syncAudio()
-                    if (scene.popped) play(pop, when (round.bursts.lastOrNull()?.b?.kind) {
-                        Kind.BOMB -> .56f
-                        Kind.BIRD -> 1.65f
-                        else -> .92f + Math.random().toFloat() * .22f
-                    })
+                    scene.hit?.let { kind ->
+                        syncAudio()
+                        val cue = hitSounds[kind]
+                        if (cue != null) play(cue, priority = if (kind.side==Side.DANGER) 3 else 2)
+                        else play(pop,.92f + Math.random().toFloat() * .22f)
+                    }
                     frame++
                 }
                 true
@@ -140,8 +152,8 @@ class BalloonActivity : ComponentActivity() {
         }
     }
 
-    private fun play(id: Int, pitch: Float = 1f) {
-        if (active && scene.sound) pool.play(id,.74f,.74f,1,0,pitch)
+    private fun play(id: Int, pitch: Float = 1f, priority: Int = 1) {
+        if (active && scene.sound) pool.play(id,.74f,.74f,priority,0,pitch)
     }
 
     private fun syncAudio() {

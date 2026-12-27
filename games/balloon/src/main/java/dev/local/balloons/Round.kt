@@ -7,7 +7,12 @@ import dev.local.gameapi.finite
 import dev.local.gameapi.intIn
 
 enum class Screen { LOBBY, HOME, PLAY, PAUSE, WON, LOST, RECORDS, GUIDE }
-enum class Kind(val stars: Int) { BASIC(1), HEART(2), STAR(3), RAINBOW(1), BOMB(0), BIRD(10), CLOCK(0), BAD(0), LUCK(0), BURST(0), FLASH(0) }
+enum class Side { NORMAL, FRIEND, DANGER }
+enum class Kind(val stars: Int, val side: Side = Side.NORMAL) {
+    BASIC(1), HEART(2), STAR(3), RAINBOW(1), BOMB(0,Side.DANGER),
+    BIRD(10,Side.FRIEND), CLOCK(0,Side.FRIEND), BAD(0,Side.DANGER),
+    LUCK(0,Side.FRIEND), BURST(0,Side.DANGER), FLASH(0,Side.FRIEND)
+}
 
 data class Card(val kind:Kind,val title:String,val unlock:Long,val story:String,val rule:String)
 val cards = listOf(
@@ -16,15 +21,30 @@ val cards = listOf(
     Card(Kind.BAD,"坏坏鸟",3,"坏坏鸟把肚皮吹得圆滚滚，想扮成一朵大乌云。嘘，它正躲在气球中间，等着和你捉迷藏呢！","小心绕开它，点到它会少五颗星星。"),
     Card(Kind.LUCK,"送福小鸟",4,"送福小鸟收到了彩虹的礼物。猜猜看，它的小肚子里，藏着多少只气球呀？","点点它，时间就会停住。快在五秒内，戳破大泡泡里的气球，收集星星吧！"),
     Card(Kind.BURST,"爆裂小鸟",5,"爆裂小鸟有一身火红的羽毛。它一生气，就鼓起脸颊，打出一个响亮的大喷嚏！","别点它哦，它会震破屏幕上所有的气球，一颗星星也拿不到。"),
-    Card(Kind.FLASH,"超级无敌鸟",6,"超级无敌鸟住在闪电城堡里。一眨眼，它就飞到了另一个地方，每次只停一秒。","每关最多见到它两次。抓住它，就能直接通关啦！")
+    Card(Kind.FLASH,"超级无敌鸟",6,"超级无敌鸟住在闪电城堡里。一眨眼，它就飞到了另一个地方，每次只停一秒。","它很少出现，每局最多来一次。抓住它，就能直接通关啦！")
 )
 
 class Balloon(val lane: Int, val base: Float, var y: Float, val r: Float,
               val speed: Float, val phase: Float, val color: Int, val kind: Kind, val smile: Boolean) {
     var x = base
+    val markRadius get() = (r*.39f).coerceIn(11f,16f)
+    fun markX(width:Float) = min(width-1.5f*markRadius,x+.74f*r)
+    val markY get() = y+.58f*r
     fun distance(px: Float, py: Float) = hypot(x - px, (y - py) / 1.15f)
 }
-class Burst(val b: Balloon, var age: Float = 0f, val reward:Boolean=true,val message:String="")
+class Burst(val b: Balloon, val message: String = "", val lostStars: Long = 0L,
+            val collateral: Boolean = false) {
+    var age = 0f
+    // An object swept away by the red bird never triggers its own hit effect.
+    val penalty = !collateral && b.kind.side == Side.DANGER
+    val duration = when {
+        collateral -> .42f
+        !penalty -> .85f
+        b.kind == Kind.BOMB -> 1.24f
+        else -> 1.06f
+    }
+    val progress get() = (age / duration).coerceIn(0f,1f)
+}
 
 data class Result(val level: Long, val won: Boolean, val score: Long, val goal: Long,
                   val seconds: Int, val birds: Int, val bombs: Int, val date: Long)
@@ -99,8 +119,6 @@ class Round(private val random: Random = Random.Default) {
     val treats=mutableListOf<Balloon>()
     private val deck=mutableListOf<Kind>()
     private var first=true
-    var flashes=0
-        private set
     var elapsed = 0.0
         private set
     val remaining get() = ceil(budget + extra - elapsed).toLong().coerceAtLeast(0)
@@ -121,6 +139,14 @@ class Round(private val random: Random = Random.Default) {
     private var jumpY=0f
     private var turn = 0f
     private var angle = 0f
+    private var lastPopX = 0f
+    private var lastPopY = 0f
+    var badAimX = 0f
+        private set
+    var badAimY = 0f
+        private set
+    var badWindup = 0f
+        private set
     var birds = 0
         private set
     var bombs = 0
@@ -131,7 +157,7 @@ class Round(private val random: Random = Random.Default) {
 
     fun checkpoint(): String? {
         if (finish > 0 || (screen != Screen.PLAY && screen != Screen.PAUSE)) return null
-        return Checkpoint.encode("balloon/1") {
+        return Checkpoint.encode("balloon/2") {
             writeLong(level)
             writeLong(profile.attempts)
             writeInt(lanes)
@@ -142,7 +168,11 @@ class Round(private val random: Random = Random.Default) {
             writeLong(extra)
             writeInt(birds)
             writeInt(bombs)
-            writeInt(flashes)
+            writeFloat(lastPopX)
+            writeFloat(lastPopY)
+            writeFloat(badAimX)
+            writeFloat(badAimY)
+            writeFloat(badWindup)
             writeBoolean(first)
             writeFloat(time)
             writeFloat(drift)
@@ -180,7 +210,7 @@ class Round(private val random: Random = Random.Default) {
 
     companion object {
         fun load(records: String?, saved: String?): Round {
-            val resumed = Checkpoint.decode(saved, "balloon/1") {
+            fun restore(version: Int) = Checkpoint.decode(saved, "balloon/$version") {
                 val g = Round()
                 g.profile.restore(records)
                 g.level = readLong()
@@ -194,7 +224,17 @@ class Round(private val random: Random = Random.Default) {
                 require(g.elapsed >= 0 && g.elapsed < g.budget + g.extra)
                 g.birds = readInt()
                 g.bombs = readInt()
-                g.flashes = intIn(0..2)
+                if (version == 1) {
+                    intIn(0..2) // Retired flash counter.
+                    g.lastPopX = g.width / 2
+                    g.lastPopY = g.height * .55f
+                } else {
+                    g.lastPopX = finite()
+                    g.lastPopY = finite()
+                    g.badAimX = finite()
+                    g.badAimY = finite()
+                    g.badWindup = finite()
+                }
                 g.first = readBoolean()
                 g.time = finite()
                 g.drift = finite()
@@ -218,10 +258,11 @@ class Round(private val random: Random = Random.Default) {
                 repeat(intIn(0..10)) { g.balls += readBall() }
                 repeat(intIn(0..25)) { g.treats += readBall() }
                 if (readBoolean()) g.bird = readBall()
+                if (version == 1) g.bird?.takeIf { it.kind == Kind.BAD }?.let { g.aimBad(it) }
                 g.screen = Screen.PAUSE
                 g
             }
-            return resumed ?: Round().apply {
+            return restore(2) ?: restore(1) ?: Round().apply {
                 profile.restore(records)
                 menu(Screen.HOME)
             }
@@ -236,6 +277,10 @@ class Round(private val random: Random = Random.Default) {
         originY *= sy
         jumpX *= sx
         jumpY *= sy
+        lastPopX *= sx
+        lastPopY *= sy
+        badAimX *= sx
+        badAimY *= sy
         bird?.let { it.x *= sx; it.y *= sy }
         val ratio = min(width * .155f, (height - 150) / 6) /
             min(oldW * .155f, (oldH - 150) / 6)
@@ -273,7 +318,6 @@ class Round(private val random: Random = Random.Default) {
         ripple = 0f
         treats.clear()
         deck.clear()
-        flashes = 0
         first = true
         elapsed = 0.0
         drift = 0f
@@ -283,6 +327,9 @@ class Round(private val random: Random = Random.Default) {
         bombs = 0
         bird = null
         birdClock = 4f
+        lastPopX = width/2
+        lastPopY = height*.55f
+        badWindup = 0f
         delay = .65f
         for (i in 0 until limit) {
             val depth = if (home) listOf(.37f,.093f,.075f,.39f)[i] else
@@ -310,9 +357,16 @@ class Round(private val random: Random = Random.Default) {
                 else -> Kind.BASIC
             }
         }
-        val radius = if (home) min(spacing*.33f,height*.042f) else spacing*(.37f + random.nextFloat()*.064f)
+        // Leave room between the sound controls and the return button for the two top balloons.
+        val top = home && lane != 0 && lane != lanes-1
+        val center = when {
+            !top -> (lane+.5f)*spacing
+            lane == 1 -> width*.25f+5f
+            else -> width*.75f-5f
+        }
+        val radius = if (home) min(spacing*(if (top) .29f else .33f),height*.042f) else spacing*(.37f + random.nextFloat()*.064f)
         val speed = (height + 3*radius) / (7f + lane%4*1.35f) * (1 + .62*difficulty).toFloat()
-        balls += Balloon(lane,(lane+.5f)*spacing,y,radius,speed,random.nextFloat()*6.28f,
+        balls += Balloon(lane,center,y,radius,speed,random.nextFloat()*6.28f,
             if (home) lane else random.nextInt(6),kind,home || random.nextBoolean())
     }
 
@@ -327,51 +381,63 @@ class Round(private val random: Random = Random.Default) {
         }
     }
 
-    fun tap(x: Float, y: Float): Boolean {
-        if (screen != Screen.PLAY && screen != Screen.HOME || finish > 0) return false
-        if (bonus>0) return popTreat(x,y)
+    fun tap(x: Float, y: Float): Kind? {
+        if (screen != Screen.PLAY && screen != Screen.HOME || finish > 0) return null
+        if (bonus>0) return if (popTreat(x,y)) Kind.BASIC else null
         bird?.let {
-            if (hypot(it.x-x,it.y-y) <= it.r * (if(it.kind==Kind.BAD || it.kind==Kind.BURST) 1f else 1.2f)) {
+            val friendly = it.kind.side==Side.FRIEND
+            val inBody = hypot(it.x-x,it.y-y) <= it.r * (if (friendly) 1.2f else 1f)
+            // Only the green plus extends the tap area. Keep the warning rim safe.
+            if (inBody || friendly && hypot(it.markX(width)-x,it.markY-y)<=it.markRadius*1.15f) {
                 catchBird(it)
-                return true
+                return it.kind
             }
         }
         val hit = balls.filter { it.distance(x,y) <= it.r * (if (it.kind == Kind.BOMB) .97f else 1.19f) }
-                .minByOrNull { it.distance(x,y) } ?: return false
-        val targets = mutableListOf(hit)
-        when (hit.kind) {
-            Kind.BOMB -> {
-                bombs++
-                score = 0
-                bursts.clear()
-            }
-            Kind.RAINBOW -> targets += balls.filter {
-                it !== hit && it.kind != Kind.BOMB && it.distance(hit.x,hit.y) < spacing*2
-            }.sortedBy { it.distance(hit.x,hit.y) }.take(3)
-            else -> Unit
+                .minByOrNull { it.distance(x,y) } ?: return null
+        lastPopX = hit.x
+        lastPopY = hit.y
+        delay = if (screen == Screen.HOME) .8f else min(delay,.2f)
+        if (hit.kind == Kind.BOMB) {
+            bombs++
+            balls.remove(hit)
+            bursts.clear()
+            val message = if (score>0) "星星清零  −$score" else "小心炸弹！"
+            bursts += Burst(hit,message,lostStars=score)
+            score = 0
+            return Kind.BOMB
         }
+        val targets = mutableListOf(hit)
+        if (hit.kind == Kind.RAINBOW) targets += balls.filter {
+            it !== hit && it.kind != Kind.BOMB && it.distance(hit.x,hit.y) < spacing*2
+        }.sortedBy { it.distance(hit.x,hit.y) }.take(3)
         for (b in targets) {
             balls.remove(b)
             bursts += Burst(b)
             if (screen == Screen.PLAY) score = min(goal,score+b.kind.stars)
         }
         if (score == goal) complete(true)
-        delay = if (screen == Screen.HOME) .8f else min(delay,.2f)
-        return true
+        return hit.kind
     }
 
     private fun catchBird(b: Balloon) {
         bird = null
+        badWindup = 0f
         birdClock = 4f + random.nextFloat()*2
+        val previousScore = score
         val message = when (b.kind) {
-            Kind.BAD -> { score = max(0L,score-5); "星星 −5" }
+            Kind.BAD -> {
+                val lost = min(5L, score)
+                score -= lost
+                if (lost == 0L) "小心坏坏鸟！" else "星星 −$lost"
+            }
             Kind.CLOCK -> { extra += 3; "时间 +3 秒" }
             Kind.BURST -> {
                 val visible = balls.filter { it.y+it.r >= 0 && it.y-it.r <= height }
-                visible.forEach { bursts += Burst(it, reward=false) }
+                visible.forEach { bursts += Burst(it,collateral=true) }
                 balls.removeAll(visible.toSet())
                 delay = 0f
-                "气球爆开！不加星"
+                "气球震破  不加星"
             }
             Kind.LUCK -> {
                 birds++
@@ -381,7 +447,7 @@ class Round(private val random: Random = Random.Default) {
                 ripple = 0f
                 bursts.clear()
                 scatter()
-                return
+                "时停 5 秒"
             }
             Kind.FLASH -> {
                 birds++
@@ -389,15 +455,16 @@ class Round(private val random: Random = Random.Default) {
                 complete(true)
                 "闪电通关！"
             }
-            else -> {
+            Kind.BIRD -> {
                 birds++
-                score = min(goal,score+10)
+                val gained = min(goal - score, b.kind.stars.toLong())
+                score += gained
                 if (score == goal) complete(true)
-                bursts += Burst(b)
-                return
+                "星星 +$gained"
             }
+            else -> error("Unexpected bird ${b.kind}")
         }
-        bursts += Burst(b,reward=false,message=message)
+        bursts += Burst(b,message,lostStars=max(0L,previousScore-score))
     }
 
     private fun scatter() {
@@ -431,33 +498,92 @@ class Round(private val random: Random = Random.Default) {
         return true
     }
 
+    // Lock an interception point before showing the warning. Never steer mid-dive.
+    private fun aimBad(b: Balloon) {
+        val pad = b.r * 1.2f
+        val top = 82f + pad
+        val warning = .65f
+        var best = Float.MAX_VALUE
+        badAimX = lastPopX.coerceIn(pad,width-pad)
+        badAimY = lastPopY.coerceIn(top,height-pad)
+        if (hypot(b.x-badAimX,b.y-badAimY) < b.r*1.3f) {
+            badAimX = if (b.x < width/2) width-pad else pad
+        }
+        for (ball in balls) {
+            if (ball.kind == Kind.BOMB || ball.y > height + ball.r) continue
+            val x = ball.x.coerceIn(pad,width-pad)
+            // Allow for the balloon rising during the warning and the flight.
+            val y = ball.y - ball.speed * (warning + hypot(x-b.x,ball.y-b.y)/b.speed*.7f)
+            if (y < 100f) continue
+            val target = y.coerceIn(top,height-pad)
+            val distance = hypot(b.x-x,b.y-target)
+            val priority = when (ball.kind) {
+                Kind.STAR, Kind.RAINBOW -> 130f
+                Kind.HEART -> 75f
+                else -> 0f
+            }
+            val cost = hypot(lastPopX-x,lastPopY-target)+distance*.35f-priority
+            if (cost < best && distance > b.r*1.3f) {
+                best = cost
+                badAimX = x
+                badAimY = target
+            }
+        }
+        badWindup = warning
+        turn = .55f
+    }
+
+    private fun blockBalloons(b: Balloon, dt: Float) {
+        val flightTime = dt - badWindup
+        badWindup = max(0f,-flightTime)
+        if (flightTime <= 0f) return
+        val dx = badAimX-b.x
+        val dy = badAimY-b.y
+        val step = min(1f,flightTime*b.speed/max(.001f,hypot(dx,dy)))
+        b.x += step*dx
+        b.y += step*dy
+        if (step == 1f) {
+            turn -= flightTime
+            if (turn <= 0f) aimBad(b)
+        }
+    }
+
     private fun fly(dt: Float) {
         birdClock -= dt
         if (birdClock <= 0) {
             if (bird != null) {
                 bird=null
+                badWindup=0f
                 birdClock=4+random.nextFloat()*2
                 return
             }
             if (deck.isEmpty()) {
-                deck += cards.filter { it.unlock<=level && (it.kind!=Kind.FLASH || flashes<2) }.map { it.kind }
+                // One draw per round, never per deck refill. Level 6 gets its debut below.
+                deck += cards.filter { it.unlock <= level && it.kind != Kind.FLASH }.map { it.kind }
+                if (first && level > 6L && random.nextInt(5) == 0) deck += Kind.FLASH
                 if(level>=2) deck += Kind.CLOCK
                 deck.shuffle(random)
-                if(first && level in 1L..6L) {
-                    val debut=cards[level.toInt()-1].kind
-                    deck.remove(debut)
-                    deck.add(0,debut)
+                if (first) cards.firstOrNull { it.unlock == level }?.let { debut ->
+                    deck.remove(debut.kind)
+                    deck.add(0, debut.kind)
                 }
             }
             first=false
             val k=deck.removeAt(0)
-            val r=when(k) { Kind.BAD -> 54f; Kind.FLASH -> 24f; else -> 30f }
-            bird=Balloon(-1,width/2,height*.42f,r,flightSpeed(k),0f,1,k,true)
-            birdClock=when(k) { Kind.LUCK -> 3.5f; Kind.FLASH -> 4f; else -> 6f }
+            val r=when(k) { Kind.BAD -> min(width*.19f,84f); Kind.FLASH -> 24f; else -> 30f }
+            val next=Balloon(-1,width/2,height*.42f,r,flightSpeed(k),0f,1,k,true)
+            bird=next
+            birdClock=when(k) { Kind.LUCK -> 3.5f; Kind.FLASH -> 4f; Kind.BAD -> 8f; else -> 6f }
             turn=0f
-            if (k==Kind.FLASH) { flashes++; turn=1f; blink=.15f; return }
+            if (k==Kind.BAD) {
+                next.x = width * (if (lastPopX < width/2) .75f else .25f)
+                aimBad(next)
+                return
+            }
+            if (k==Kind.FLASH) { turn=1f; blink=.15f; return }
         }
         val b=bird ?: return
+        if (b.kind==Kind.BAD) return blockBalloons(b,dt)
         val pad=b.r+9
         if (b.kind==Kind.FLASH) {
             if (turn>0f) {
@@ -491,7 +617,7 @@ class Round(private val random: Random = Random.Default) {
 
     fun flightSpeed(kind: Kind): Float {
         val base = when(kind) {
-            Kind.BAD -> 49
+            Kind.BAD -> 169
             Kind.CLOCK -> 83
             Kind.BURST -> 145
             Kind.FLASH -> 1500
@@ -505,7 +631,7 @@ class Round(private val random: Random = Random.Default) {
         var dt=delta
         time += dt
         if (screen != Screen.PLAY && screen != Screen.HOME) return
-        bursts.removeAll { it.age += dt; it.age > .85f }
+        bursts.removeAll { it.age += dt; it.age >= it.duration }
         if (finish > 0) {
             finish -= dt
             if (finish <= 0) { screen = Screen.WON; time = 0f }
