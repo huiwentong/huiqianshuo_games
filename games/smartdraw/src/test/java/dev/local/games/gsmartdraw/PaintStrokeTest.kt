@@ -116,4 +116,87 @@ class PaintStrokeTest {
             }
         }
     }
+
+    @Test fun previewAndLiftMatchAndGentleSmearHasNoBands() {
+        val img = split(640,420,-1,-1)
+        val pen = PaintStroke(0,54f,blue,640,420,50f,70f)
+        for (i in 1..90) {
+            pen.extend(50f+i*6,70f-22*sin(i*.1f),180f,1f)
+        }
+        paint(img,pen)
+        val live = img.data.copyOf()
+        pen.finish()
+        val final = split(640,420,-1,-1)
+        paint(final,pen)
+        final.data.copyInto(img.data,640*120,0,640*120)
+        for (y in 260..399) for (x in 32..607) img.setRGB(x,y,if (x<320) red else blue)
+        val tip = smear(img,160f,330f,.28f,128f)
+        tip.extend(540f,330f,400f,1f)
+        tip.finish()
+        paint(img,tip)
+        File("build/live-smear.ppm").outputStream().buffered().use { out ->
+            out.write("P6\n640 420\n255\n".toByteArray())
+            for (pixel in img.data) {
+                out.write(pixel ushr 16)
+                out.write(pixel ushr 8)
+                out.write(pixel)
+            }
+        }
+        val profile = (245..435).map { img.getRGB(it,330) ushr 16 and 255 }
+        val jump = profile.zipWithNext { a,b -> abs(b-a) }.max()
+        val different = live.indices.count { live[it] != final.data[it] }
+        println("Changed on lift: $different, largest red channel step: $jump")
+        assertEquals(0,different)
+        assertTrue("Band at color boundary: $jump",jump <= 6)
+    }
+
+    @Test fun repeatedLivePreviewsDoNotBuildUpInkOrChangeOnRelease() {
+        for (style in 0..1) {
+            val pen = PaintStroke(style,34f,blue,320,140,15f,65f)
+            val reference = PaintStroke(style,34f,blue,320,140,15f,65f)
+            val input = FingerStrokes<PaintStroke>(
+                create = { _,_,_ -> pen },
+                extend = { p,x,y ->
+                    p.extend(x,y,300f,1f)
+                    reference.extend(x,y,300f,1f)
+                },
+                finish = { p,_ -> p.finish() },
+                keepTip = { true }
+            )
+            input.down(8,15f,65f,1f)
+            for (i in 1..90) {
+                // Cross the same tiles twice, with previews between samples.
+                val x = 15f+6f*(45-abs(45-i))
+                val y = 65f+35f*sin(i*.14f)
+                input.sample(8,x,y)
+                input.preview { it.patches.forEach { tile -> tile.dirty = false } }
+            }
+            val before = split(320,140,-1,-1)
+            paint(before,pen)
+            input.sample(8,15f,65f+35f*sin(90*.14f),true)
+            input.up(8)
+            val after = split(320,140,-1,-1)
+            paint(after,pen)
+            assertArrayEquals(before.data,after.data)
+            assertTrue(pen.patches.none { it.dirty })
+            val once = split(320,140,-1,-1)
+            paint(once,reference)
+            assertArrayEquals(once.data,after.data)
+        }
+    }
+
+    @Test fun gentleSmearDoesNotDependOnEventBatchSize() {
+        fun pull(stride: Int): Raster {
+            val image = split(384,140)
+            val tip = smear(image,48f,70f,.28f,90f)
+            for (x in 48+stride..336 step stride) tip.extend(x.toFloat(),70f,280f,1f)
+            tip.finish()
+            paint(image,tip)
+            return image
+        }
+        val sparse = pull(96)
+        val dense = pull(3)
+        assertNotEquals(blue,dense.getRGB(200,70))
+        assertArrayEquals(sparse.data,dense.data)
+    }
 }
