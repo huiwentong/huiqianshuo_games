@@ -22,6 +22,8 @@
 
 ## 云朵邮局动态背景
 
+大厅用航空明信片展示选中的游戏。七个入口默认上四下三，黄底和红色勾章标出当前选择。横屏平板左右并排，竖屏上下排列，窄窗口或大字体可换行和滚动。修改 [LobbyLayout.kt](app/src/main/java/dev/local/balloons/lobby/LobbyLayout.kt) 时，运行 `./scripts/test-lobby.ps1` 检查卡片宽度、标题空间和音乐轮播。
+
 [CloudPostOffice.kt](app/src/main/java/dev/local/balloons/lobby/CloudPostOffice.kt) 使用蓝天底图和两张透明图集实时绘制 24 秒循环。大厅按约 30 帧每秒更新动画，离开大厅暂停，返回时从原进度继续。进入大厅时系统动画已关闭则显示静态场景。
 
 替换 `app/src/main/res/drawable-nodpi/lobby_characters.webp` 或 `lobby_toys.webp` 时保留 1254 × 1254 图集布局，或同步修改裁切区域和转轴。验收时检查横竖屏、风车与螺旋桨轴心、循环接缝以及游戏返回后的动画。

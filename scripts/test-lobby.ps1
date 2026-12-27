@@ -6,7 +6,11 @@ $lib = $compiler.DirectoryName
 $stdlib = (Get-ChildItem "$lib\kotlin-stdlib-2*.jar" | Select-Object -First 1).FullName
 $jar = "$root\.cache\lobby-tests.jar"
 $src = "$root\app\src"
-java -cp "$lib\*" org.jetbrains.kotlin.cli.jvm.K2JVMCompiler -no-stdlib -no-reflect -classpath $stdlib "$src\main\java\dev\local\balloons\lobby\ShuffleBag.kt" "$src\test\java\dev\local\balloons\lobby\ShuffleBagTest.kt" -d $jar
+$lobby = "$src\main\java\dev\local\balloons\lobby"
+$tests = "$src\test\java\dev\local\balloons\lobby"
+java -cp "$lib\*" org.jetbrains.kotlin.cli.jvm.K2JVMCompiler -no-stdlib -no-reflect -classpath $stdlib "$lobby\ShuffleBag.kt" "$tests\ShuffleBagTest.kt" "$lobby\LobbyLayout.kt" "$tests\LobbyLayoutTest.kt" -d $jar
 if ($LASTEXITCODE) { throw 'Lobby test compilation failed' }
 java -cp "$jar;$stdlib" dev.local.balloons.lobby.ShuffleBagTestKt
 if ($LASTEXITCODE) { throw 'Lobby shuffle test failed' }
+java -cp "$jar;$stdlib" dev.local.balloons.lobby.LobbyLayoutTestKt
+if ($LASTEXITCODE) { throw 'Lobby layout test failed' }

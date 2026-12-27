@@ -94,13 +94,17 @@ internal class CloudPostOffice(
 
     /** One complete cycle. All periodic motions use integral multiples of the same phase.
      * Travelling objects wrap only when fully outside the viewport. */
-    fun draw(canvas: Canvas, w: Float, h: Float, millis: Long, compact: Boolean) = with(canvas) {
+    fun draw(
+        canvas: Canvas, w: Float, h: Float, millis: Long, compact: Boolean,
+        topInset: Float, margin: Float
+    ) = with(canvas) {
         val phase = (millis % PERIOD_MS).toFloat() / PERIOD_MS
         val t = phase * (2 * PI).toFloat()
         val unit = min(w, h)
         val side = min(w * .19f, h * .315f)
-        val upper = if (compact) h * .153f else min(h * .145f, unit * .21f)
-        val lower = if (compact) h * .81f else h - min(h * .166f, unit * .20f)
+        val phonePortrait = compact && w <= h
+        val upper = if (phonePortrait) topInset + (h - topInset) * .116f else min(h * .145f, unit * .21f)
+        val lower = if (compact) h * .825f else h - min(h * .15f, unit * .20f)
 
         // Crop just the distant sky. Foreground pieces keep their proportions when rotating.
         val crop = min(sky.width / w, sky.height / h)
@@ -116,11 +120,11 @@ internal class CloudPostOffice(
             val x = ((phase + i * .33f) % 1f) * (w + span) - span / 2
             place(cloud, x, h * (.24f + .236f * i), span, tint = distant, opacity = 86)
         }
-        val sunSize = min(side, unit * .26f)
+        val sunSize = if (phonePortrait) w * .135f else minOf(w * .15f, unit * .25f, margin)
         place(sun, sunSize * .44f, upper, sunSize, 6f * sin(t * 2))
         place(cloud, sunSize * (.32f + .15f * sin(t)), upper + sunSize * .38f, sunSize * .94f)
         place(cloud, w - side * (.83f + .18f * cos(t)), upper - .12f * side, side * .85f)
-        val balloon = min(w * .145f, unit * .201f)
+        val balloon = minOf(w * (if (phonePortrait) .115f else .128f), unit * .19f, margin * .8f)
         val bx = w - balloon * (.66f + .075f * sin(2 * t))
         val by = maxOf(upper, .89f * balloon) + .095f * balloon * sin(3 * t)
         place(bunny, bx, by, balloon, 4f * sin(3 * t + .9f))
@@ -131,7 +135,7 @@ internal class CloudPostOffice(
         val span = unit * .093f
         val travel = (phase * 2f + .24f) % 1f
         val px = travel * (w + 4f * span) - span
-        val py = upper + .048f * unit * sin(4 * t + .8f)
+        val py = upper + .032f * unit * sin(4 * t + .8f)
         paint.color = 0xffffefd0.toInt()
         for (i in 1..7) {
             paint.alpha = 208 - 23 * i
@@ -147,12 +151,13 @@ internal class CloudPostOffice(
             place(cloud, w * (.2f * i + .018f * sin(t + i)), y,
                 w * (.31f + .042f * sin(2.4f * i)), tint = aqua)
         }
-        val building = if (compact) w * .235f else side * 1.12f
+        // Keep the propeller and windmill in the margins outside the game and score cards.
+        val building = if (phonePortrait) w * .215f else minOf(w * .16f, h * .27f, margin * .96f)
         postOffice(.51f * building, lower + .012f * unit * sin(2 * t), building,
             phase * 1080f + 8f * sin(4 * t))
-        val plane = if (compact) w * .25f else min(w * .212f, h * .366f)
-        val x = w - plane * (.62f + .077f * cos(2 * t))
-        val y = lower - (if (compact) 0f else unit * .088f) + .04f * unit * sin(4 * t + .3f)
+        val plane = if (phonePortrait) w * .203f else minOf(w * .148f, h * .26f, margin * .86f)
+        val x = w - plane * (.595f + .05f * cos(2 * t))
+        val y = lower - (if (compact) 0f else unit * .04f) + .02f * unit * sin(4 * t + .3f)
         place(letter, x + plane * .465f, y + plane * (.25f + .07f * sin(6 * t)),
             .2f * plane, 12f * cos(5 * t))
         fly(x, y, plane, 4f * cos(4 * t + .3f), phase * 21600f)
