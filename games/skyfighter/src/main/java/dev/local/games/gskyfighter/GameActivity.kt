@@ -1,6 +1,7 @@
 package dev.local.games.gskyfighter
 
 import android.content.Context
+import android.graphics.BitmapFactory
 import android.os.Bundle
 import android.view.*
 import androidx.activity.ComponentActivity
@@ -38,7 +39,24 @@ internal class Cockpit(private val host: GameActivity, private val recordsOnly: 
         prefs.getInt("score",0),prefs.getInt("stage",0),prefs.getInt("engine",0))
     private val audio = AudioSettings(host)
     private val mixer = BattleAudio(host,audio)
-    private val radar = Radar()
+    private fun art(id: Int, sample: Int) = checkNotNull(BitmapFactory.decodeResource(
+        resources, id, BitmapFactory.Options().apply { inSampleSize = sample }
+    ))
+    private val radar = Radar(
+        art(R.drawable.skyfighter_pilot, 2), art(R.drawable.skyfighter_combo, 2),
+        art(R.drawable.skyfighter_sea, 1), art(R.drawable.skyfighter_supplies, 4),
+        Kind.entries.associateWith { kind ->
+            val id = when (kind) {
+                Kind.SCOUT -> R.drawable.skyfighter_scout
+                Kind.HUNTER -> R.drawable.skyfighter_hunter
+                Kind.ROCK -> R.drawable.skyfighter_rock
+                Kind.CARRIER -> R.drawable.skyfighter_carrier
+                Kind.CRUISER -> R.drawable.skyfighter_cruiser
+                Kind.FLAGSHIP -> R.drawable.skyfighter_flagship
+            }
+            art(id, if (kind.boss) 4 else 8)
+        }
+    )
     private val gesture = Gesture()
     private val run = Campaign(pilot,prefs.getString("flight", null),recordsOnly)
     private val page get() = run.page
@@ -90,11 +108,9 @@ internal class Cockpit(private val host: GameActivity, private val recordsOnly: 
         if (next == Page.PLAY) {
             val f = checkNotNull(flight)
             f.onCue = mixer::play
-            mixer.start(resume, f.bossRound)
+            mixer.start(resume)
         } else {
             silence()
-            if (next == Page.WIN) mixer.play(Cue.WIN)
-            if (next == Page.LOSS) mixer.play(Cue.LOSS)
         }
         store()
         invalidate()

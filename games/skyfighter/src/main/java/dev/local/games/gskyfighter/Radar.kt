@@ -6,11 +6,13 @@ import kotlin.math.*
 
 internal data class Button(val id: String, val rect: RectF)
 
-internal class Radar {
+internal class Radar(
+    private val planes: Bitmap, private val combo: Bitmap, private val sea: Bitmap,
+    private val supplies: Bitmap, private val enemies: Map<Kind, Bitmap>
+) {
     val buttons = mutableListOf<Button>()
     private lateinit var c: Canvas
     private val p = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val path = Path()
     private val sides = floatArrayOf(-1f,1f)
     private val white = 0xfff2fbff.toInt()
     private val aqua = 0xff50efd6.toInt()
@@ -42,38 +44,172 @@ internal class Radar {
         c.drawCircle(x,y,r,p)
         p.style = Paint.Style.FILL
     }
-    private fun shape(color: Int, vararg pts: Float) {
-        path.rewind()
-        path.moveTo(pts[0],pts[1])
-        for (i in 2 until pts.size step 2) path.lineTo(pts[i],pts[i+1])
-        path.close()
-        p.color = color
-        c.drawPath(path,p)
-    }
     private fun button(id: String,x: Float,y: Float,w: Float,label: String=id,primary: Boolean=false) {
         buttons.add(Button(id,RectF(x,y,x+w,y+44)))
         box(x,y,w,44f,if(primary) aqua else tile,13f)
         text(label,x+w/2,y+22,if(primary) 17f else 14f,if(primary) dark else white,true)
     }
 
-    private fun fighter(x: Float,y: Float,size: Float,color: Int,enemy: Boolean=false) {
-        c.save()
-        c.translate(x,y)
-        c.scale(size,if(enemy) -size else size)
-        shape(aqua,-4f,11f,0f,27f,4f,11f)
-        shape(white,-2f,11f,0f,19f,2f,11f)
-        shape(color,0f,-21f,6f,-4f,18f,6f,19f,13f,7f,9f,5f,14f,-5f,14f,-7f,9f,-19f,13f,-18f,6f,-6f,-4f)
-        shape(0xff4177ad.toInt(),0f,-15f,5f,7f,0f,12f,-5f,7f)
-        shape(dark,0f,-11f,3f,1f,0f,4f,-3f,1f)
-        shape(aqua,0f,-9f,2f,-1f,0f,0f,-2f,-1f)
-        for (side in sides) {
-            c.save()
-            c.scale(side,1f)
-            shape(0xff3979c2.toInt(),6f,1f,17f,10f,7f,7f)
-            box(12f,-2f,2f,9f,if(enemy) gold else aqua)
-            c.restore()
+    // Soft edges are rasterized once. Flight ticks drive both the wake and the cloud pass.
+    private val imagePaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val bounds = RectF()
+    private val flash = LightingColorFilter(Color.WHITE, 0x00909090)
+    private val planeTiles = Array(8) { i ->
+        val sheet = if (i < 4) planes else combo
+        val col = i % 2
+        val row = i / 2 % 2
+        Rect(col*sheet.width/2, row*sheet.height/2, (col+1)*sheet.width/2, (row+1)*sheet.height/2)
+    }
+    private val packTiles = Pack.entries.associateWith { pack ->
+        val col = when (pack) { Pack.WIDE -> 0; Pack.POWER -> 1; Pack.BEAM -> 2 }
+        Rect(col*supplies.width/3, 0, (col+1)*supplies.width/3, supplies.height)
+    }
+    private val mist = Bitmap.createBitmap(48, 48, Bitmap.Config.ARGB_8888).also {
+        val brush = Paint().apply {
+            shader = RadialGradient(24f,24f,24f,Color.WHITE,0x00ffffff,Shader.TileMode.CLAMP)
         }
+        Canvas(it).drawPaint(brush)
+    }
+    private val cloud = Bitmap.createBitmap(960, 320, Bitmap.Config.ARGB_8888).also {
+        val layer = Canvas(it)
+        val random = kotlin.random.Random(42)
+        val brush = Paint(Paint.ANTI_ALIAS_FLAG)
+        fun puff(x: Float, y: Float, r: Float, color: Int) {
+            brush.shader = RadialGradient(x,y,r,color,color and 0xffffff,Shader.TileMode.CLAMP)
+            layer.drawCircle(x,y,r,brush)
+        }
+        for (i in 0..16) {
+            val x = i * 60f
+            val y = 157f + 33f * sin(i * .83f)
+            val r = 56f + random.nextFloat() * 39f
+            puff(x, y + 20, r * 1.32f, 0x8b99caed.toInt())
+            puff(x, y, r * 1.2f, 0xa5dfefff.toInt())
+            repeat(14) {
+                val px = x + (random.nextFloat() - .5f) * 1.6f * r
+                val py = y + (random.nextFloat() - .55f) * r
+                puff(px, py, r * (.22f + random.nextFloat() * .58f), 0x76ffffff)
+            }
+        }
+    }
+
+    private fun cloudPass(tick: Int) {
+        val pass = tick / 600
+        val age = tick % 600 - 162 - (pass * 47 % 105)
+        if (age !in 0..180) return
+        val t = age / 180f
+        val center = -100f + (h + 200f) * t
+        c.save()
+        if (pass % 2 == 1) {
+            c.translate(360f, 0f)
+            c.scale(-1f, 1f)
+        }
+        val left = -105f + 90f * t
+        bounds.set(left,center-80f,left+480f,center+80f)
+        imagePaint.alpha = 148
+        c.drawBitmap(cloud,null,bounds,imagePaint)
+        bounds.set(-20f-100f*t,center-16f,520f-100f*t,center+84f)
+        imagePaint.alpha = 56
+        c.drawBitmap(cloud,null,bounds,imagePaint)
+        imagePaint.alpha = 255
         c.restore()
+    }
+
+    private fun jetTrails(f: Flight) {
+        val wake = f.wake
+        var x = f.plane.x
+        var y = f.plane.y + 11f
+        for (age in 0 until wake.size) {
+            val t = age.toFloat() / JetWake.LENGTH
+            val phase = (f.tick - age) * .83f
+            imagePaint.alpha = (225 * (1f - t) * (1f - t)).toInt()
+            for (side in sides) {
+                val swirl = sin(phase + side * 2f) + .45f * sin(phase * 2.6f)
+                val cx = x + side * (6.4f + 4.5f * t) + swirl * t * 2.1f
+                val r = 2.9f + t * (6.2f + swirl)
+                bounds.set(cx-r, y-r, cx+r, y+r)
+                c.drawBitmap(mist,null,bounds,imagePaint)
+            }
+            x += wake.drift(age)
+            y += wake.fall(age)
+        }
+        imagePaint.alpha = 255
+    }
+
+    // Place glints once using the teal of the water, avoiding land and clouds.
+    private class Glint(val u: Float, val v: Float, val phase: Float, val rate: Float, val width: Float)
+    private val glints = buildList {
+        val random = kotlin.random.Random(79)
+        repeat(58) {
+            val v = random.nextFloat()
+            val u = if (it < 30) .24f + v * .24f + random.nextFloat() * .17f else random.nextFloat()
+            repeat(10) {
+                val x = u + (random.nextFloat() - .5f) * .17f
+                val y = v + (random.nextFloat() - .5f) * .055f
+                if (x in 0.02f..0.98f && y in 0.02f..0.98f) {
+                    val pixel = sea.getPixel((x * sea.width).toInt(), (y * sea.height).toInt())
+                    if (Color.red(pixel) < 42 && Color.blue(pixel) > 135 && Color.green(pixel) > 115) {
+                        add(Glint(x, y, random.nextFloat()*6.28f, 2.4f+random.nextFloat()*2.6f,
+                            1.1f+random.nextFloat()*3.2f))
+                    }
+                }
+            }
+        }
+    }
+
+    private fun ocean(f: Flight) {
+        val time = f.tick / 60f
+        val left = -10f + 4f * sin(time * .55f) - (f.plane.x - 180f) * .015f
+        val top = -66f + 54f * sin(time * .094f - 1.1f) + 3f * sin(time * .88f)
+        bounds.set(left,top,left+380f,top+h+132f)
+        c.drawBitmap(sea,null,bounds,imagePaint)
+        p.color = 0xffe1ffff.toInt()
+        for (g in glints) {
+            val phase = g.phase + time * g.rate
+            val crest = sin(phase)
+            if (crest < .45f) continue
+            val light = (crest - .45f) / .55f
+            val x = left + g.u * 380f + sin(phase * .51f) * 1.4f
+            val y = top + g.v * (h + 132f) + sin(time * 1.5f + g.phase) * .9f
+            val w = g.width * light
+            if (light > .68f && g.width > 2.5f) {
+                // Diffuse reflections around bright crests soften the pinpoints of light.
+                imagePaint.alpha = (50 * light * light).toInt()
+                bounds.set(x-w*2.7f,y-3.2f,x+w*2.7f,y+3.2f)
+                c.drawBitmap(mist,null,bounds,imagePaint)
+            }
+            p.alpha = (178 * light * light).toInt()
+            c.drawOval(x-w,y-.64f,x+w,y+.64f,p)
+            if (light > .87f && g.width > 3.5f) {
+                val r = 15f * (light - .87f)
+                c.drawOval(x-.39f,y-r,x+.39f,y+r,p)
+            }
+        }
+        p.alpha = 255
+        imagePaint.alpha = 255
+    }
+
+    private fun player(x: Float, y: Float, halfSize: Float, tile: Int = 0) {
+        bounds.set(x-halfSize,y-halfSize,x+halfSize,y+halfSize)
+        c.drawBitmap(if (tile < 4) planes else combo, planeTiles[tile], bounds, imagePaint)
+    }
+
+    private fun enemy(e: Enemy) {
+        val x = e.x
+        val y = e.y
+        val r = e.kind.radius
+        val half = when (e.kind) {
+            Kind.SCOUT, Kind.HUNTER -> r * 1.55f
+            Kind.ROCK -> r * 1.27f
+            else -> r * 1.16f
+        }
+        bounds.set(x-half,y-half,x+half,y+half)
+        imagePaint.colorFilter = if (e.hit > 0) flash else null
+        c.drawBitmap(enemies.getValue(e.kind),null,bounds,imagePaint)
+        imagePaint.colorFilter = null
+        if (e.kind != Kind.ROCK && (e.hp < e.kind.health || e.kind.boss)) {
+            box(x-r,y+half+1,2*r,3f,dark)
+            box(x-r,y+half+1,2*r*e.hp/e.kind.health,3f,coral)
+        }
     }
 
     private fun background(tick: Int) {
@@ -93,13 +229,12 @@ internal class Radar {
         c = canvas
         h = height
         buttons.clear()
-        background(f?.tick ?: 0)
         if (f != null && page !in listOf(Page.BASE,Page.GUIDE,Page.RECORDS)) {
             battle(f)
             if (page == Page.PLAY) return
             buttons.clear()
             c.drawColor(0xcc060d20.toInt())
-        }
+        } else background(f?.tick ?: 0)
         val mid = h/2
         when(page) {
             Page.BASE -> {
@@ -107,7 +242,7 @@ internal class Radar {
                 text("无敌打飞机",180f,mid-202,35f,white,true)
                 circle(180f,mid-104,68f,0x4059ecd3,1f)
                 circle(180f,mid-104,54f,0x334eaedd,1f)
-                fighter(180f,mid-106,2.65f,white)
+                player(180f,mid-106,69f)
                 text("可用积分   ${pilot.balance}     /     最佳   ${pilot.record}",180f,mid-9,14f,gold,true)
                 fun upgrade(part: Upgrade, x: Float, value: String, gain: String) {
                     buttons.add(Button(part.label,RectF(x,mid+10,x+102,mid+70)))
@@ -192,61 +327,46 @@ internal class Radar {
 
     private fun battle(f: Flight) {
         val pilot = f.plane
+        ocean(f)
+        jetTrails(f)
         if (f.laser) {
             box(pilot.x-6,0f,12f,pilot.y,0x6650efd6)
             box(pilot.x-2,0f,4f,pilot.y,white)
         }
-        for (e in f.enemies) {
-            val x = e.x
-            val y = e.y
-            val r = e.kind.radius
-            val color = if (e.hit>0) white else when(e.kind) {
-                Kind.HUNTER,Kind.FLAGSHIP -> lilac
-                Kind.CARRIER -> gold
-                else -> coral
-            }
-            if (e.kind == Kind.ROCK) {
-                shape(0xff9e8291.toInt(),x-18,y-6,x-7,y-18,x+11,y-15,x+19,y,x+9,y+17,x-11,y+14)
-                circle(x-5,y-5,6f,0xff604e67.toInt())
-                circle(x+7,y+6,4f,0xff604e67.toInt())
-            } else if (e.kind.boss) {
-                for(side in sides) {
-                    box(x+side*29-9,y-22,18f,48f,color,5f)
-                    box(x+side*29-5,y-15,10f,28f,dark,3f)
-                }
-                fighter(x,y,1.65f,color,true)
-                text(when(e.kind){Kind.CARRIER->"航空母舰";Kind.CRUISER->"大型巡洋舰";else->"超级宇宙母舰"},x,y-49,12f,gold,true)
-            } else fighter(x,y,r/19,color,true)
-            if (e.kind != Kind.ROCK && (e.hp<e.kind.health || e.kind.boss)) {
-                box(x-r,y+r+5,2*r,3f,dark)
-                box(x-r,y+r+5,2*r*e.hp/e.kind.health,3f,coral)
-            }
-        }
+        for (e in f.enemies) enemy(e)
+        player(pilot.x,pilot.y,26f,f.planeTile)
+        cloudPass(f.tick)
         for (s in f.shots) {
-            if (s.friendly) box(s.x-2,s.y-5,4f,10f,aqua)
-            else {
+            if (s.friendly) {
+                box(s.x-3,s.y-6,6f,12f,0xffff4497.toInt())
+                box(s.x-1.5f,s.y-4.5f,3f,9f,white)
+            } else {
                 circle(s.x,s.y,5f,coral)
                 circle(s.x,s.y,2.6f,gold)
             }
         }
         for (d in f.drops) {
-            circle(d.x,d.y,14f,dark)
-            circle(d.x,d.y,14f,gold,2f)
-            text(d.pack.label.take(1),d.x,d.y,15f,gold,true)
+            bounds.set(d.x-17,d.y-17,d.x+17,d.y+17)
+            c.drawBitmap(supplies,packTiles.getValue(d.pack),bounds,imagePaint)
         }
         for (fx in f.flashes) {
             val r = (23-fx.life)*1.5f
             circle(fx.x,fx.y,r,if(fx.friendly)aqua else gold,fx.life*.15f)
         }
         if (f.immune>0 || f.parry>0) circle(pilot.x,pilot.y,26f,if(f.parry>0)lilac else aqua,2f)
-        fighter(pilot.x,pilot.y,1f,if(f.hurt>0)coral else white)
         if (f.hurt>0) c.drawColor(0x22ff5070)
         box(0f,0f,360f,54f,dark,0f)
         text("生命 ${ceil(f.hp).toInt()}",62f,18f,13f,white,true)
         box(14f,34f,96f,6f,tile)
-        box(14f,34f,96*f.hp/f.pilot.maxHp,6f,aqua)
+        box(14f,34f,96*f.hp/f.pilot.maxHp,6f,if (f.hp <= f.pilot.maxHp * .25f) coral else aqua)
         text("第 ${f.level} 关",160f,17f,14f,white,true)
-        text(if(f.bossRound)"首领战" else "${(1859-f.tick)/60} 秒",160f,37f,12f,muted)
+        val status = when (f.boss?.kind) {
+            Kind.CARRIER -> "航空母舰"
+            Kind.CRUISER -> "大型巡洋舰"
+            Kind.FLAGSHIP -> "超级宇宙母舰"
+            else -> "${(1859-f.tick)/60} 秒"
+        }
+        text(status,160f,37f,if (f.bossRound) 10f else 12f,if (f.bossRound) gold else muted)
         text("${f.score} 分",238f,27f,16f,gold,true)
         button("暂停",286f,5f,68f)
         box(0f,h-46,360f,46f,dark,0f)

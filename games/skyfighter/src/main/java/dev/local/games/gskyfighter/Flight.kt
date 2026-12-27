@@ -17,10 +17,7 @@ internal enum class Pack(val label: String, val skill: String) {
 }
 internal enum class Trick(val label: String) { DODGE("闪避"), BLINK("跃迁"), PARRY("弹反") }
 
-internal enum class Cue(val gain: Float = 1f, val voice: Boolean = true) {
-    LAUNCH, BOSS, SUPPLY, POWER, SHIELD, LOW, WIN, LOSS,
-    SHOT(.18f, false), HIT(.65f, false), BURST(.62f, false)
-}
+internal enum class Cue(val gain: Float) { SHOT(.18f), HIT(.65f), BURST(.62f) }
 
 internal enum class Upgrade(val label: String) { ARMOR("装甲"), POWER("火力"), ENGINE("引擎") }
 
@@ -62,12 +59,36 @@ internal class Flagship(y: Float) : Cruiser(y, Kind.FLAGSHIP) {
     override val lanes = 3
 }
 
+// A short history of movement, independent of the save and the simulation RNG.
+internal class JetWake {
+    companion object { const val LENGTH = 30 }
+    private val dx = FloatArray(LENGTH)
+    private val dy = FloatArray(LENGTH)
+    private var head = 0
+    var size = 0
+        private set
+
+    fun clear() { size = 0 }
+
+    fun record(vx: Float, vy: Float) {
+        head = (head + LENGTH - 1) % LENGTH
+        // Limit deflection so rapid dives and upgraded engines cannot reverse the plumes.
+        dx[head] = (-vx * .42f).coerceIn(-3f, 3f)
+        dy[head] = 1.9f - (vy * .16f).coerceIn(-1.1f, 1.1f)
+        size = min(size + 1, LENGTH)
+    }
+
+    fun drift(age: Int) = dx[(head + age) % LENGTH]
+    fun fall(age: Int) = dy[(head + age) % LENGTH]
+}
+
 // Coordinates are logical pixels. All timers advance only on simulation ticks (60 Hz).
 internal class Flight(val pilot: Pilot, val height: Float, val level: Int = 1, val carried: Int = 0,
                       rng: Random = Random.Default, var pixelScale: Float = 1f,
                       val seed: Int = rng.nextInt()) {
     var onCue: (Cue) -> Unit = {}
     val plane = Point(180f, height - 106)
+    val wake = JetWake()
     val enemies = mutableListOf<Enemy>()
     val shots = mutableListOf<Shot>()
     val drops = mutableListOf<Drop>()
@@ -98,6 +119,18 @@ internal class Flight(val pilot: Pilot, val height: Float, val level: Int = 1, v
     val done get() = hp <= 0 || won
     val columns get() = min(4, 1 + buffs.count { it.first == Pack.WIDE })
     val laser get() = buffs.any { it.first == Pack.BEAM }
+    // Row-major tile index across the basic and combined 2x2 upgrade sheets.
+    val planeTile: Int get() {
+        val wide = columns > 1
+        val power = buffs.any { it.first == Pack.POWER }
+        return when {
+            laser -> if (wide && power) 7 else if (power) 6 else if (wide) 5 else 3
+            wide && power -> 4
+            power -> 2
+            wide -> 1
+            else -> 0
+        }
+    }
     val damage get() = cappedDamage(10f * pilot.factor * 2f.pow(buffs.count { it.first == Pack.POWER }), columns)
     init {
         pilot.stage = max(pilot.stage, level)
@@ -160,6 +193,7 @@ internal class Flight(val pilot: Pilot, val height: Float, val level: Int = 1, v
                             flashes.add(Flash(plane.x, plane.y, true))
                             plane.x = x
                             plane.y = y
+                            wake.clear()
                             release()
                             announce(type.label)
                             return
@@ -181,13 +215,11 @@ internal class Flight(val pilot: Pilot, val height: Float, val level: Int = 1, v
         award(1)
         buffs.add(pack to tick + 600)
         skill = pack
-        onCue(Cue.SUPPLY)
         announce(pack.label + "强化 · 双击" + pack.skill)
     }
     fun ultimate() {
         val p = skill ?: return announce("先拾取补充包")
         skill = null
-        onCue(if (p == Pack.BEAM) Cue.SHIELD else Cue.POWER)
         when (p) {
             Pack.WIDE -> repeat(48) {
                 val a = it * PI.toFloat() / 24
@@ -265,11 +297,8 @@ internal class Flight(val pilot: Pilot, val height: Float, val level: Int = 1, v
     }
 
     private fun hurt(damage: Float) {
-        val limit = pilot.maxHp * .25f
-        val before = hp
         hp = max(0f, hp - damage)
         if (hurt == 0) onCue(Cue.HIT)
-        if (before > limit && hp > 0 && hp <= limit) onCue(Cue.LOW)
         hurt = 9
     }
     private fun combat() {
@@ -333,7 +362,10 @@ internal class Flight(val pilot: Pilot, val height: Float, val level: Int = 1, v
         if (hurt > 0) hurt--
         flashes.removeAll { --it.life <= 0 }
         buffs.removeAll { it.second <= tick }
+        val oldX = plane.x
+        val oldY = plane.y
         move()
+        wake.record(plane.x - oldX, plane.y - oldY)
         spawn()
         drops.removeAll {
             it.y += 1.65f
