@@ -193,8 +193,7 @@ private fun Poster(game: GameEntry, accent: Color, artSize: Dp, onOpen: (Intent)
                     drawCircle(accent, 8.dp.toPx(), center - Offset(radius, 0f))
                 }
             }
-            Image(painterResource(game.info.icon), null, Modifier.size(artSize * .79f)
-                .clip(RoundedCornerShape(25)))
+            Image(painterResource(game.info.icon), null, Modifier.size(artSize * .79f))
         }
         Label(game.info.name, 25)
         Label(game.info.tagline, 14, Color(0xFFE5DFFF), Modifier.padding(4.dp))
