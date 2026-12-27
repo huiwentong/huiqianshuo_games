@@ -7,6 +7,10 @@ import dev.local.games.gbrick.*;
 import java.io.*;
 import java.lang.reflect.Proxy;
 import java.util.HashMap;
+import java.util.ArrayList;
+import java.util.EnumSet;
+import java.util.List;
+import kotlin.Unit;
 
 // Renders the real board with Android Studio's desktop Canvas implementation.
 final class CheckCandy {
@@ -37,6 +41,12 @@ final class CheckCandy {
     }
 
     void checkScreens() throws IOException {
+        EnumSet<Cue> heard = EnumSet.noneOf(Cue.class);
+        scene.setSound(cue -> {
+            assert scene.getGame().getStage() != Stage.PAUSED;
+            heard.add(cue);
+            return Unit.INSTANCE;
+        });
         save("ready");
         tap(245,500);
         save("guide");
@@ -49,6 +59,9 @@ final class CheckCandy {
         tap(316,48);
         assert game.getStage() == Stage.PAUSED;
         save("pause");
+        int beforePause = heard.size();
+        scene.advance(1f);
+        assert heard.size() == beforePause;
         tap(180,390);
         assert game.getStage() == Stage.RUNNING;
         boolean gotDrop = false;
@@ -95,8 +108,20 @@ final class CheckCandy {
         save("rewards");
         scene.getGame().getDrops().clear();
         Arcade round = scene.getGame();
-        round.setShield(false);
-        round.setLives(1);
+        round.setLives(2);
+        round.setX(32f);
+        round.setY(556f);
+        round.setVx(0f);
+        round.setVy(round.getSpeed());
+        scene.advance(.2f);
+        assert !round.getShield() && heard.contains(Cue.SHIELD) && round.getLives()==2;
+        round.setX(32f);
+        round.setY(556f);
+        round.setVx(0f);
+        round.setVy(round.getSpeed());
+        scene.advance(.2f);
+        assert heard.contains(Cue.MISS) && round.getStage() == Stage.READY;
+        tap(180,445);
         round.setX(32f);
         round.setY(556f);
         round.setVx(0f);
@@ -124,16 +149,45 @@ final class CheckCandy {
         tap(68,254);
         assert scene.getGame().getLevel() == 1;
         assert scene.getBest()[1] == game.getScore();
-        System.out.println("PASS " + w + "x" + h);
+        assert heard.equals(EnumSet.allOf(Cue.class)) : heard;
+        System.out.println("PASS " + w + "x" + h + " " + heard);
     }
 
     // Capture actual 60 Hz play through the same input and Canvas path as the
     // screen tests. Only the desktop player steers the paddle.
+    private final List<String> inputs = new ArrayList<>();
+    private final StringBuilder filters = new StringBuilder();
+    private int frame, count;
+
+    private Unit cue(Cue cue) {
+        inputs.addAll(List.of("-i", "src/main/res/raw/brick_" + cue.getClip() + ".wav"));
+        int index = count++ + 2;
+        filters.append("[").append(index).append(":a]asetrate=")
+            .append(Math.round(24000*cue.getRate())).append(",aresample=44100,")
+            .append("aformat=channel_layouts=stereo,volume=").append(cue.getGain())
+            .append(",adelay=").append(Math.round(frame*1000/60f)).append(":all=1[s").append(index).append("];");
+        return Unit.INSTANCE;
+    }
+
+    private void mixAudio() throws Exception {
+        List<String> cmd = new ArrayList<>(List.of("ffmpeg","-loglevel","error","-y",
+            "-i","build/preview/brick-silent.mp4","-i","src/main/res/raw/brick_clouds.ogg"));
+        cmd.addAll(inputs);
+        filters.append("[1:a]volume=").append(Cue.MUSIC_GAIN).append("[music];[music]");
+        for (int i=2; i<count+2; i++) filters.append("[s").append(i).append("]");
+        filters.append("amix=inputs=").append(count+1)
+            .append(":normalize=0,alimiter=limit=0.95:level=0,afade=out:st=19.75:d=0.25[out]");
+        cmd.addAll(List.of("-filter_complex",filters.toString(),"-map","0:v","-map","[out]",
+            "-c:v","copy","-c:a","aac","-b:a","160k","-t","20","-movflags","+faststart",
+            "build/preview/brick-play.mp4"));
+        if (new ProcessBuilder(cmd).inheritIO().start().waitFor()!=0) throw new IOException("Audio mixing failed");
+    }
+
     void record() throws Exception {
         Process encoder = new ProcessBuilder("ffmpeg", "-loglevel", "error", "-y",
             "-f", "image2pipe", "-framerate", "30", "-vcodec", "mjpeg", "-i", "pipe:0",
             "-an", "-c:v", "libx264", "-preset", "veryfast", "-crf", "16", "-pix_fmt", "yuv420p",
-            "-movflags", "+faststart", "build/preview/brick-play.mp4")
+            "-movflags", "+faststart", "build/preview/brick-silent.mp4")
             .redirectError(ProcessBuilder.Redirect.INHERIT).start();
         Bitmap output = Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888);
         Canvas canvas = new Canvas(output);
@@ -146,7 +200,8 @@ final class CheckCandy {
                     tap(292,446);
                 }
                 assert scene.getGame().getLevel() == n;
-                for (int i=-60; i<540; i++) {
+                scene.setSound(this::cue);
+                for (int i=-60; i<540; i++,frame++) {
                     if (i==0) tap(180,440);
                     if (i>=0) {
                         tap(scene.getGame().getX()+(float)Math.sin(i*.15f)*21,520);
@@ -157,6 +212,7 @@ final class CheckCandy {
                         if (!output.compress(Bitmap.CompressFormat.JPEG, 96, stream)) throw new IOException("frame");
                     }
                 }
+                scene.setSound(c -> Unit.INSTANCE);
                 if (n == 1) {
                     tap(316,48);
                     tap(110,459);
@@ -166,6 +222,7 @@ final class CheckCandy {
             output.recycle();
         }
         if (encoder.waitFor()!=0) throw new IOException("Video encoding failed");
+        mixAudio();
     }
 
     public static void main(String[] args) throws Exception {

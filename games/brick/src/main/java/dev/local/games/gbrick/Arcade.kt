@@ -77,6 +77,8 @@ internal class Arcade(val level: Int, private val classic: Boolean = false) {
     val tiles = if (classic) classicBoard() else recipe.build()
     val drops = mutableListOf<Drop>()
     var hit: (Tile) -> Unit = {}
+    var rebound: (Boolean) -> Unit = {}
+    var wall: () -> Unit = {}
     var caught: () -> Unit = {}
 
     // brick/1 stores hits by position, so it needs the exact old slot order and gifts.
@@ -198,11 +200,13 @@ internal class Arcade(val level: Int, private val classic: Boolean = false) {
         if (x < 16+R || x > 344-R) {
             x = x.coerceIn(16+R,344-R)
             vx = -vx
+            wall()
         }
-        if (y < 112+R) { y = 112+R; vy = abs(vy) }
+        if (y < 112+R) { y = 112+R; vy = abs(vy); wall() }
         if (vy > 0 && prevY <= FLOOR-R && y >= FLOOR-R) {
             val onPaddle = abs(x-paddle) <= half+R
             if (onPaddle || shield) {
+                rebound(!onPaddle)
                 if (!onPaddle) shield = false
                 y = FLOOR-R
                 if (combo == 0) emptyReturns++ else emptyReturns = 0

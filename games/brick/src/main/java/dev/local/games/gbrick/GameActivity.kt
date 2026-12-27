@@ -2,8 +2,6 @@ package dev.local.games.gbrick
 
 import android.content.Context
 import android.graphics.*
-import android.media.AudioManager
-import android.media.ToneGenerator
 import android.os.Bundle
 import android.view.MotionEvent
 import android.view.View
@@ -12,7 +10,6 @@ import androidx.activity.OnBackPressedCallback
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
-import dev.local.gameapi.AudioSettings
 
 class GameActivity : ComponentActivity() {
     private lateinit var field: Field
@@ -31,14 +28,15 @@ class GameActivity : ComponentActivity() {
         })
     }
 
-    override fun onPause() { field.pause(); super.onPause() }
+    override fun onResume() { super.onResume(); field.foreground(true) }
+    override fun onPause() { field.foreground(false); super.onPause() }
     override fun onDestroy() { field.release(); super.onDestroy() }
 }
 
 private class Field(context: Context, val leave: () -> Unit) : View(context) {
     private val prefs = context.getSharedPreferences("brick",Context.MODE_PRIVATE)
-    private val audio = AudioSettings(context)
-    private val tone = runCatching { ToneGenerator(AudioManager.STREAM_MUSIC, 36) }.getOrNull()
+    private val audio = CandyAudio(context)
+    private var resumed = false
     private val unlocked = prefs.getInt("level", 1).coerceIn(1, Arcade.LAST)
     private val scene = CandyScene(
         BitmapFactory.decodeResource(resources, R.drawable.brick_candy_board),
@@ -61,7 +59,7 @@ private class Field(context: Context, val leave: () -> Unit) : View(context) {
             setPadding(cutout.left,cutout.top,cutout.right,cutout.bottom)
             insets
         }
-        scene.sound = { if (audio.sound) tone?.startTone(it, 65) }
+        scene.sound = audio::play
     }
 
     private fun store() {
@@ -88,15 +86,22 @@ private class Field(context: Context, val leave: () -> Unit) : View(context) {
         scene.game.pause()
         store()
         pointer = -1
-        tone?.stopTone()
+        syncAudio()
         invalidate()
     }
 
-    fun release() { tone?.release() }
+    private fun syncAudio() = audio.sync(resumed && hasWindowFocus(), scene.game.stage)
+
+    fun foreground(value: Boolean) {
+        resumed = value
+        if (value) syncAudio() else pause()
+    }
+
+    fun release() { audio.release() }
 
     override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
         super.onWindowFocusChanged(hasWindowFocus)
-        if (!hasWindowFocus) pause()
+        if (hasWindowFocus) syncAudio() else pause()
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
@@ -110,7 +115,7 @@ private class Field(context: Context, val leave: () -> Unit) : View(context) {
                     Touch.DRAG -> pointer = event.getPointerId(0)
                     Touch.BUTTON -> {
                         if (before !== scene.game || stage != scene.game.stage) {
-                            if (scene.game.stage == Stage.PAUSED) tone?.stopTone()
+                            syncAudio()
                             tick = System.nanoTime()
                             store()
                         }

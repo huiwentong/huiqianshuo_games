@@ -1,8 +1,17 @@
 package dev.local.games.gbrick
 
 import android.graphics.*
-import android.media.ToneGenerator
 import kotlin.math.*
+
+internal enum class Cue(val clip: String, val gain: Float, val rate: Float = 1f) {
+    TAP("tap", .60f), LAUNCH("launch", .58f, 1.18f),
+    WALL("tap", .32f, 1.32f), PADDLE("paddle", .8f),
+    POP("pop", .76f), COMBO("pop", .75f, 1.25f), BURST("burst", 1f),
+    PRIZE("prize", .46f, 1.12f), SHIELD("prize", .47f, .82f),
+    MISS("miss", .48f), LOST("miss", .5f, .72f), WIN("win", .62f);
+
+    companion object { const val MUSIC_GAIN = .46f }
+}
 
 internal enum class Touch { BACK, DRAG, BUTTON }
 private enum class Panel { LEVELS, GUIDE }
@@ -21,7 +30,7 @@ internal class CandyScene(
 ) {
     var game = initial
         private set
-    var sound: (Int) -> Unit = {}
+    var sound: (Cue) -> Unit = {}
     private var aimRight = true
     private var panel: Panel? = null
     private var scale = 1f
@@ -64,7 +73,11 @@ internal class CandyScene(
         trailSize = 0
         flash = 0f
         game.hit = { t ->
-            if (flash < .49f) sound(ToneGenerator.TONE_PROP_BEEP)
+            if (flash < .49f) sound(when {
+                t.burst -> Cue.BURST
+                round.combo > 1 -> Cue.COMBO
+                else -> Cue.POP
+            })
             val x = t.x+18
             val y = t.y+9
             repeat(7) {
@@ -77,7 +90,9 @@ internal class CandyScene(
                 flashX = x.coerceIn(56f, 304f)
             }
         }
-        game.caught = { sound(ToneGenerator.TONE_PROP_ACK) }
+        game.caught = { sound(Cue.PRIZE) }
+        game.wall = { sound(Cue.WALL) }
+        game.rebound = { protected -> sound(if (protected) Cue.SHIELD else Cue.PADDLE) }
     }
 
     fun advance(dt: Float) {
@@ -106,8 +121,8 @@ internal class CandyScene(
                 unlocked = max(unlocked, min(Arcade.LAST,n+1))
                 best[n] = max(best[n],game.score)
                 stars[n] = max(stars[n],game.stars)
-                sound(ToneGenerator.TONE_PROP_ACK)
-            } else sound(ToneGenerator.TONE_PROP_NACK)
+                sound(Cue.WIN)
+            } else sound(if (game.stage == Stage.LOST) Cue.LOST else Cue.MISS)
         }
     }
 
@@ -126,6 +141,10 @@ internal class CandyScene(
         val x = (px-left)/scale
         val y = (py-top)/scale
         if (x !in 0f..360f || y !in 0f..640f) return Touch.BUTTON
+        val oldGame = game
+        val oldStage = game.stage
+        val oldPanel = panel
+        val oldAim = aimRight
         when {
             y in 24f..74f && x < 84 -> return Touch.BACK
             y in 24f..74f && x > 276 -> if (!closePanel()) {
@@ -165,6 +184,8 @@ internal class CandyScene(
             }
             y in 432f..485f && x in 182f..316f -> return Touch.BACK
         }
+        if (oldStage == Stage.READY && game.stage == Stage.RUNNING) sound(Cue.LAUNCH)
+        else if (oldGame !== game || oldPanel != panel || oldAim != aimRight) sound(Cue.TAP)
         return Touch.BUTTON
     }
 
