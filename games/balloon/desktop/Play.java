@@ -21,7 +21,8 @@ class Play {
      catch(IOException ex) { throw new UncheckedIOException(ex); }
      return kotlin.Unit.INSTANCE;
  });
- Scene s=new Scene(g,BitmapFactory.decodeFile("games/balloon/src/main/res/drawable-nodpi/balloon_meadow.png"));
+ String artwork="games/balloon/src/main/res/drawable-nodpi/";
+ Scene s=new Scene(g,BitmapFactory.decodeFile(artwork+"balloon_meadow.png"),BitmapFactory.decodeFile(artwork+"balloon_birds.png"));
  int h=Math.min(840,java.awt.Toolkit.getDefaultToolkit().getScreenSize().height-140),w=h/2;
  s.resize(w,h,1.3f);
  Bitmap b=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888);
@@ -40,6 +41,12 @@ class Play {
  for(int i=0;i<6;i++) stories[i]=clip("story"+i);
  int[] spoken={0};
  var bg=clip("music");var pop=clip("pop");var win=clip("win");
+ var cues=new EnumMap<Kind,javax.sound.sampled.Clip>(Kind.class);
+ for(var card:RoundKt.getCards()){
+     Kind kind=card.getKind();
+     String name=kind==Kind.BIRD?"star":kind.name().toLowerCase(Locale.ROOT);
+     cues.put(kind,clip(new File("games/balloon/src/main/res/raw/balloon_hit_"+name+".wav")));
+ }
  if(bg!=null && bg.isControlSupported(javax.sound.sampled.FloatControl.Type.MASTER_GAIN))((javax.sound.sampled.FloatControl)bg.getControl(javax.sound.sampled.FloatControl.Type.MASTER_GAIN)).setValue(-14);
  panel.addMouseListener(new java.awt.event.MouseAdapter(){
  public void mousePressed(java.awt.event.MouseEvent e){
@@ -49,7 +56,7 @@ class Play {
      if(spoken[0]!=s.getNarration())play(stories[s.getSelected()]);
      spoken[0]=s.getNarration();
  }
- if(s.getPopped()&&s.getSound())play(pop);
+ if(s.getHit()!=null&&s.getSound())play(cues.getOrDefault(s.getHit(),pop));
  }});
  f.addWindowFocusListener(new java.awt.event.WindowAdapter(){public void windowLostFocus(java.awt.event.WindowEvent e){g.pause(); for(var story:stories)if(story!=null)story.stop();}});
  f.setVisible(true);
@@ -67,6 +74,8 @@ class Play {
         reward.start();
     }
  }
+ if(g.getScreen()!=Screen.PLAY || !s.getSound() || !f.isFocused())
+     for(var cue:cues.values())if(cue!=null && cue.isRunning())cue.stop();
  if(bg!=null){
  boolean on=g.getBonus()<=0 && g.getScreen()!=Screen.GUIDE && f.isFocused() && s.getMusic() && g.getScreen()!=Screen.PAUSE && g.getScreen()!=Screen.WON && g.getScreen()!=Screen.LOST;
  if(on&&!bg.isRunning())bg.loop(-1); else if(!on&&bg.isRunning())bg.stop();
@@ -77,7 +86,10 @@ class Play {
  });
  }
  static javax.sound.sampled.Clip clip(String name){
- try(var in=javax.sound.sampled.AudioSystem.getAudioInputStream(new File(".cache/audio/"+name+".wav"))){
+ return clip(new File(".cache/audio/"+name+".wav"));
+ }
+ static javax.sound.sampled.Clip clip(File file){
+ try(var in=javax.sound.sampled.AudioSystem.getAudioInputStream(file)){
  var out=javax.sound.sampled.AudioSystem.getClip();out.open(in);return out;
  }catch(Exception ex){return null;}
  }

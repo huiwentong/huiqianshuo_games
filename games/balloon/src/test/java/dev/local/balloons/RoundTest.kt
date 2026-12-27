@@ -7,11 +7,11 @@ fun main() {
     check(g.screen == Screen.LOBBY)
     g.menu(Screen.HOME)
     val home=g.balls.first()
-    check(g.tap(home.x,home.y) && g.score==0L)
+    check(g.tap(home.x,home.y)==Kind.BASIC && g.score==0L)
     g.reset()
     g.pause()
     g.tick(200f)
-    check(g.remaining==85L && !g.tap(200f,200f))
+    check(g.remaining==85L && g.tap(200f,200f)==null)
     g.resume()
     g.balls.clear()
     fun add(x:Float,k:Kind) {
@@ -21,22 +21,30 @@ fun main() {
     add(110f,Kind.BOMB)
     add(180f,Kind.HEART)
     add(230f,Kind.STAR)
-    check(g.tap(50f,240f) && g.score==6L && g.balls.single().kind==Kind.BOMB)
-    check(g.tap(110f,240f) && g.score==0L && g.bombs==1)
+    check(g.tap(50f,240f)==Kind.RAINBOW && g.score==6L && g.balls.single().kind==Kind.BOMB)
+    check(g.tap(110f,240f)==Kind.BOMB && g.score==0L && g.bombs==1)
     repeat(90) { g.tick(.05f) }
     val bird = checkNotNull(g.bird)
     val x=bird.x
     g.tick(.1f)
-    check(x!=bird.x && g.tap(bird.x,bird.y) && g.score==10L && g.bird==null)
+    check(x!=bird.x && g.tap(bird.x,bird.y)==Kind.BIRD && g.score==10L && g.bird==null)
+    check(g.bursts.last().message=="星星 +10")
+    g.pause()
+    val t=g.time
+    g.tick(1f)
+    check(g.time==t && g.bursts.last().age==0f)
+    g.resume()
+    g.tick(.9f)
+    check(g.bursts.isEmpty())
     g.tick(85f)
-    check(g.screen==Screen.LOST && !g.tap(110f,240f) && g.profile.attempts==1L)
+    check(g.screen==Screen.LOST && g.tap(110f,240f)==null && g.profile.attempts==1L)
     g.reset()
     check(g.level==1L && g.remaining==85L)
     g.tick(84.96f)
     g.balls.clear()
     repeat(10) {
         add(180f,Kind.STAR)
-        check(g.tap(180f,240f))
+        check(g.tap(180f,240f)==Kind.STAR)
     }
     g.tick(1f)
     check(g.screen==Screen.WON && g.profile.wins==1L)
@@ -55,7 +63,8 @@ fun main() {
     }
     fun Round.catch() {
         val b=checkNotNull(this.bird)
-        check(tap(b.x,b.y))
+        check(tap(b.x,b.y)==b.kind)
+        check(this.bird==null && bursts.last().b===b && bursts.last().message.isNotEmpty())
     }
     val clock=debut(Kind.CLOCK)
     val seconds=clock.remaining
@@ -65,13 +74,13 @@ fun main() {
     bad.balls.clear()
     repeat(2) {
         bad.balls+=Balloon(0,50f,160f,40f,50f,0f,1,Kind.STAR,false)
-        check(bad.tap(50f,160f))
+        check(bad.tap(50f,160f)==Kind.STAR)
     }
     bad.catch()
     check(bad.score==1L)
     val empty=debut(Kind.BAD)
     empty.catch()
-    check(empty.score==0L)
+    check(empty.score==0L && empty.bursts.last().message=="小心坏坏鸟！")
     val blast=debut(Kind.BURST)
     blast.catch()
     check(blast.score==0L && blast.bombs==0 && blast.balls.none{it.y+it.r>=0 && it.y-it.r<=blast.height})
@@ -80,7 +89,7 @@ fun main() {
     luck.catch()
     luck.tick(1f)
     check(luck.bonus==4f && luck.treats.size==21)
-    for(b in luck.treats.toList()) check(luck.tap(luck.tx(b),luck.ty(b)))
+    for(b in luck.treats.toList()) check(luck.tap(luck.tx(b),luck.ty(b))==Kind.BASIC)
     check(luck.treats.size==21 && luck.score==21L)
     luck.pause()
     luck.tick(10f)
@@ -102,8 +111,34 @@ fun main() {
     longGame.profile.wins=999999
     longGame.reset()
     check(longGame.goal==3000027L && longGame.budget==4000081L)
-    repeat(6000){longGame.tick(.05f)}
-    check(longGame.flashes==2)
+    fun Round.countFlashes(steps: Int, dt: Float): Int {
+        var count = 0
+        repeat(steps) {
+            val previous = this.bird
+            tick(dt)
+            if (this.bird !== previous && this.bird?.kind == Kind.FLASH) count++
+        }
+        return count
+    }
+    check(longGame.countFlashes(6000,.05f)<=1)
+    // Sample full rounds with multiple deck refills. A missed flash must never return.
+    val sample = Round(Random(501))
+    var seen = 0
+    for (level in 1L..1006L) {
+        sample.profile.wins = level-1
+        sample.reset()
+        val flashes = sample.countFlashes(36,6.1f)
+        when {
+            level < 6 -> check(flashes == 0)
+            level == 6L -> check(flashes == 1)
+            else -> {
+                check(flashes in 0..1)
+                seen += flashes
+            }
+        }
+    }
+    println("Flash appeared in $seen/1000 post-debut rounds")
+    check(seen in 160..240)
     for(c in cards) check(longGame.flightSpeed(c.kind)>clock.flightSpeed(c.kind))
     check(longGame.flightSpeed(Kind.LUCK)==longGame.flightSpeed(Kind.BIRD))
     for (lanes in 4..5) for (level in listOf(1L,4L,6L,10L,31L,100L)) {

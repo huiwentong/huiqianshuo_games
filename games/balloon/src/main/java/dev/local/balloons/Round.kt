@@ -13,7 +13,7 @@ val cards = listOf(
     Card(Kind.BAD,"坏坏鸟",3,"坏坏鸟把肚皮吹得圆滚滚，想扮成一朵大乌云。嘘，它正躲在气球中间，等着和你捉迷藏呢！","小心绕开它，点到它会少五颗星星。"),
     Card(Kind.LUCK,"送福小鸟",4,"送福小鸟收到了彩虹的礼物。猜猜看，它的小肚子里，藏着多少只气球呀？","点点它，时间就会停住。快在五秒内，戳破大泡泡里的气球，收集星星吧！"),
     Card(Kind.BURST,"爆裂小鸟",5,"爆裂小鸟有一身火红的羽毛。它一生气，就鼓起脸颊，打出一个响亮的大喷嚏！","别点它哦，它会震破屏幕上所有的气球，一颗星星也拿不到。"),
-    Card(Kind.FLASH,"超级无敌鸟",6,"超级无敌鸟住在闪电城堡里。一眨眼，它就飞到了另一个地方，每次只停一秒。","每关最多见到它两次。抓住它，就能直接通关啦！")
+    Card(Kind.FLASH,"超级无敌鸟",6,"超级无敌鸟住在闪电城堡里。一眨眼，它就飞到了另一个地方，每次只停一秒。","它很少出现，每局最多来一次。抓住它，就能直接通关啦！")
 )
 
 class Balloon(val lane: Int, val base: Float, var y: Float, val r: Float,
@@ -96,8 +96,6 @@ class Round(private val random: Random = Random.Default) {
     val treats=mutableListOf<Balloon>()
     private val deck=mutableListOf<Kind>()
     private var first=true
-    var flashes=0
-        private set
     var elapsed = 0.0
         private set
     val remaining get() = ceil(budget + extra - elapsed).toLong().coerceAtLeast(0)
@@ -153,7 +151,6 @@ class Round(private val random: Random = Random.Default) {
         ripple = 0f
         treats.clear()
         deck.clear()
-        flashes = 0
         first = true
         elapsed = 0.0
         drift = 0f
@@ -207,17 +204,17 @@ class Round(private val random: Random = Random.Default) {
         }
     }
 
-    fun tap(x: Float, y: Float): Boolean {
-        if (screen != Screen.PLAY && screen != Screen.HOME || finish > 0) return false
-        if (bonus>0) return popTreat(x,y)
+    fun tap(x: Float, y: Float): Kind? {
+        if (screen != Screen.PLAY && screen != Screen.HOME || finish > 0) return null
+        if (bonus>0) return if (popTreat(x,y)) Kind.BASIC else null
         bird?.let {
             if (hypot(it.x-x,it.y-y) <= it.r * (if(it.kind==Kind.BAD || it.kind==Kind.BURST) 1f else 1.2f)) {
                 catchBird(it)
-                return true
+                return it.kind
             }
         }
         val hit = balls.filter { it.distance(x,y) <= it.r * (if (it.kind == Kind.BOMB) .97f else 1.19f) }
-                .minByOrNull { it.distance(x,y) } ?: return false
+                .minByOrNull { it.distance(x,y) } ?: return null
         val targets = mutableListOf(hit)
         when (hit.kind) {
             Kind.BOMB -> {
@@ -237,14 +234,18 @@ class Round(private val random: Random = Random.Default) {
         }
         if (score == goal) complete(true)
         delay = if (screen == Screen.HOME) .8f else min(delay,.2f)
-        return true
+        return hit.kind
     }
 
     private fun catchBird(b: Balloon) {
         bird = null
         birdClock = 4f + random.nextFloat()*2
         val message = when (b.kind) {
-            Kind.BAD -> { score = max(0L,score-5); "星星 −5" }
+            Kind.BAD -> {
+                val lost = min(5L, score)
+                score -= lost
+                if (lost == 0L) "小心坏坏鸟！" else "星星 −$lost"
+            }
             Kind.CLOCK -> { extra += 3; "时间 +3 秒" }
             Kind.BURST -> {
                 val visible = balls.filter { it.y+it.r >= 0 && it.y-it.r <= height }
@@ -261,7 +262,7 @@ class Round(private val random: Random = Random.Default) {
                 ripple = 0f
                 bursts.clear()
                 scatter()
-                return
+                "时停 5 秒"
             }
             Kind.FLASH -> {
                 birds++
@@ -269,13 +270,14 @@ class Round(private val random: Random = Random.Default) {
                 complete(true)
                 "闪电通关！"
             }
-            else -> {
+            Kind.BIRD -> {
                 birds++
-                score = min(goal,score+10)
+                val gained = min(goal - score, b.kind.stars.toLong())
+                score += gained
                 if (score == goal) complete(true)
-                bursts += Burst(b)
-                return
+                "星星 +$gained"
             }
+            else -> error("Unexpected bird ${b.kind}")
         }
         bursts += Burst(b,reward=false,message=message)
     }
@@ -320,13 +322,14 @@ class Round(private val random: Random = Random.Default) {
                 return
             }
             if (deck.isEmpty()) {
-                deck += cards.filter { it.unlock<=level && (it.kind!=Kind.FLASH || flashes<2) }.map { it.kind }
+                // One draw per round, never per deck refill. Level 6 gets its debut below.
+                deck += cards.filter { it.unlock <= level && it.kind != Kind.FLASH }.map { it.kind }
+                if (first && level > 6L && random.nextInt(5) == 0) deck += Kind.FLASH
                 if(level>=2) deck += Kind.CLOCK
                 deck.shuffle(random)
-                if(first && level in 1L..6L) {
-                    val debut=cards[level.toInt()-1].kind
-                    deck.remove(debut)
-                    deck.add(0,debut)
+                if (first) cards.firstOrNull { it.unlock == level }?.let { debut ->
+                    deck.remove(debut.kind)
+                    deck.add(0, debut.kind)
                 }
             }
             first=false
@@ -335,7 +338,7 @@ class Round(private val random: Random = Random.Default) {
             bird=Balloon(-1,width/2,height*.42f,r,flightSpeed(k),0f,1,k,true)
             birdClock=when(k) { Kind.LUCK -> 3.5f; Kind.FLASH -> 4f; else -> 6f }
             turn=0f
-            if (k==Kind.FLASH) { flashes++; turn=1f; blink=.15f; return }
+            if (k==Kind.FLASH) { turn=1f; blink=.15f; return }
         }
         val b=bird ?: return
         val pad=b.r+9

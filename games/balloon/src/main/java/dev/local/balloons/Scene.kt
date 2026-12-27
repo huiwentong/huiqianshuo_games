@@ -9,10 +9,12 @@ private val colors = intArrayOf(0xffff4269.toInt(),0xffffc21f.toInt(),0xff368aff
     0xff20ce89.toInt(),0xffa468fa.toInt(),0xffff71bd.toInt())
 private val rainbow = intArrayOf(colors[0],colors[1],colors[3],colors[2],colors[4])
 
-class Scene(private val game: Round, private val meadow: Bitmap) {
+class Scene(private val game: Round, private val meadow: Bitmap, atlas: Bitmap) {
+    private val birds = BirdArt(atlas)
     var music = true
     var sound = true
-    var popped = false
+    var hit: Kind? = null
+        private set
     private var scale = 1f
     private val w get() = game.width
     private val h get() = game.height
@@ -85,7 +87,7 @@ class Scene(private val game: Round, private val meadow: Bitmap) {
     private val startY get() = h*.452f
     private val panelY get() = cy + 47f
     fun touch(px: Float,py: Float,primary: Boolean): Boolean {
-        popped = false
+        hit = null
         val x = px/scale
         val y = py/scale
         fun near(a: Float,b: Float,rx: Float = 29f,ry: Float = 29f) =
@@ -136,7 +138,7 @@ class Scene(private val game: Round, private val meadow: Bitmap) {
             }
         }
         if (game.screen == Screen.PLAY && y < 79) return false
-        popped = game.tap(x,y)
+        hit = game.tap(x,y)
         return false
     }
 
@@ -187,73 +189,8 @@ class Scene(private val game: Round, private val meadow: Bitmap) {
         restore()
     }
 
-    private fun Canvas.bird(x:Float,y:Float,r:Float,k:Kind=Kind.BIRD) {
-        val coat=when(k){
-            Kind.BAD -> 0xff7866b8.toInt()
-            Kind.BURST -> 0xffef303e.toInt()
-            Kind.CLOCK -> 0xff19abbf.toInt()
-            Kind.LUCK -> 0xffff6ca7.toInt()
-            Kind.FLASH -> 0xff525bea.toInt()
-            else -> 0xffffbd16.toInt()
-        }
-        save()
-        translate(x,y)
-        scale(r,r)
-        drawCircle(0f,0f,1.17f,fill(0x66fff294))
-        drawOval(-.94f,-.82f,.94f,.88f,fill(WHITE,.14f))
-        drawOval(-.94f,-.82f,.94f,.88f,fill(coat))
-        drawOval(-.69f,-.2f,.69f,.83f,fill(0xfffff3b3.toInt()))
-        for (i in -1..1 step 2) {
-            save()
-            scale(i.toFloat(),1f)
-            rotate(36f*sin(t*20),.77f,.12f)
-            drawOval(.64f,-.25f,1.44f,.36f,fill(WHITE,.09f))
-            drawOval(.64f,-.25f,1.44f,.36f,fill(blend(coat,charcoal,.23f)))
-            restore()
-            drawCircle(i*.31f,-.17f,.114f,fill(charcoal))
-            drawCircle(i*.285f,-.20f,.036f,fill(WHITE))
-        }
-        drawOval(-.19f,-.06f,.19f,.17f,fill(0xffff7326.toInt()))
-        when(k) {
-            Kind.BAD,Kind.BURST -> {
-                for(i in -1..1 step 2) drawLine(.18f*i,-.32f,.56f*i,-.53f,fill(charcoal,.105f))
-                drawLine(-.22f,.46f,.22f,.46f,fill(charcoal,.09f))
-                if(k==Kind.BURST) {
-                    for(i in -1..1) drawLine(i*.13f,-.75f,i*.36f,-1.18f+abs(i)*.17f,fill(coat,.18f))
-                }
-            }
-            Kind.CLOCK -> {
-                drawCircle(0f,.48f,.28f,fill(WHITE))
-                drawCircle(0f,.48f,.28f,fill(ink,.05f))
-                drawLine(0f,.48f,0f,.3f,fill(ink,.05f))
-                drawLine(0f,.48f,.14f,.53f,paint)
-                drawLine(-.17f,-1f,.17f,-1f,fill(ink,.12f))
-            }
-            Kind.LUCK -> {
-                save()
-                translate(0f,.5f)
-                scale(.3f,.3f)
-                drawPath(heart,fill(colors[0]))
-                restore()
-                for(i in -1..1 step 2) drawCircle(i*.23f,-.91f,.24f,fill(colors[5]))
-                drawCircle(0f,-.88f,.145f,fill(WHITE))
-            }
-            Kind.FLASH -> {
-                path.rewind()
-                path.moveTo(-.5f,-.69f)
-                path.lineTo(-.66f,-1.28f)
-                path.lineTo(-.21f,-1f)
-                path.lineTo(0f,-1.46f)
-                path.lineTo(.21f,-1f)
-                path.lineTo(.66f,-1.28f)
-                path.lineTo(.5f,-.69f)
-                path.close()
-                drawPath(path,fill(colors[1]))
-                badge(0f,.5f,.3f)
-            }
-            else -> { badge(0f,-.91f,.52f); badge(0f,.47f,.29f) }
-        }
-        restore()
+    private fun Canvas.bird(x: Float, y: Float, r: Float, kind: Kind) {
+        birds.draw(this, kind, x, y, r, t, r * scale)
     }
 
     var selected = 0
@@ -270,9 +207,9 @@ class Scene(private val game: Round, private val meadow: Bitmap) {
             val x=guideX(i)
             val y=guideY(i)
             drawRoundRect(x-55,y-48,x+55,y+48,16f,16f,fill(if(selected==i) 0xffffe9ad.toInt() else 0xffe0f6ff.toInt()))
-            bird(x,y-15,22f,c.kind)
-            label(c.title,x,y+17,14f,ink)
-            label(if (game.profile.unlocked>=c.unlock) "已解锁" else "第 ${c.unlock} 关",x,y+35,12f,ink)
+            bird(x,y-17,23f,c.kind)
+            label(c.title,x,y+19,14f,ink)
+            label(if (game.profile.unlocked>=c.unlock) "已解锁" else "第 ${c.unlock} 关",x,y+36,12f,ink)
         }
         val c=cards[selected]
         label(c.title,cx,cy+6,22f,ink)
@@ -490,9 +427,110 @@ class Scene(private val game: Round, private val meadow: Bitmap) {
         restore()
     }
 
+    private val bolt = Path().apply {
+        moveTo(-.05f,-1f); lineTo(.61f,-1f); lineTo(.12f,-.14f)
+        lineTo(.58f,-.14f); lineTo(-.45f,1f); lineTo(-.15f,.14f)
+        lineTo(-.65f,.14f); close()
+    }
+
+    private fun Canvas.birdHit(b: Balloon, message: String, p: Float) {
+        val color = when (b.kind) {
+            Kind.BIRD -> colors[1]
+            Kind.CLOCK -> 0xff00bcbc.toInt()
+            Kind.BAD -> colors[4]
+            Kind.LUCK -> colors[5]
+            Kind.BURST -> 0xffff5131.toInt()
+            else -> colors[2]
+        }
+        val ease = 1f - (1f-p)*(1f-p)
+        val fade = (1f-p*p).coerceIn(0f,1f)
+        val radius = b.r * (.55f + 2.25f * ease)
+        val tint = Color.argb((220*fade).toInt(),Color.red(color),Color.green(color),Color.blue(color))
+        save()
+        translate(b.x,b.y)
+        drawCircle(0f,0f,radius,fill(tint,6f*fade+.1f))
+        when (b.kind) {
+            Kind.CLOCK -> {
+                // Sweep the minute hand through three glowing ticks.
+                val r = 38f + ease * 16
+                val white = Color.argb((255*fade).toInt(),255,255,255)
+                drawCircle(0f,0f,r,fill(tint))
+                drawCircle(0f,0f,r,fill(white,3f))
+                repeat(12) {
+                    drawLine(0f,-r*.84f,0f,-r*.93f,fill(white,2f))
+                    rotate(30f)
+                }
+                drawLine(0f,0f,-r*.4f,-r*.22f,fill(white,5f))
+                rotate(ease * 90)
+                drawLine(0f,0f,0f,-r*.72f,fill(white,4f))
+            }
+            Kind.BURST -> {
+                drawCircle(0f,0f,radius*1.7f,fill(tint,10f*fade+.1f))
+                repeat(12) {
+                    rotate(30f)
+                    drawLine(0f,radius,0f,radius*(if(it%2==0) 1.9f else 1.4f),fill(tint,7f*fade+.1f))
+                }
+            }
+            else -> {
+                val count = when(b.kind) {
+                    Kind.BAD -> 5
+                    Kind.BIRD -> 10
+                    Kind.LUCK -> 8
+                    else -> 6
+                }
+                repeat(count) { i ->
+                    val a = i * (2f * PI.toFloat() / count) + ease * .8f
+                    val d = radius * (if (i%2==0) 1f else 1.28f)
+                    var x = d*cos(a)
+                    var y = d*sin(a)
+                    when (b.kind) {
+                        Kind.BIRD -> {
+                            // Gather the gold spray into the score counter.
+                            val f = p*p*p
+                            x += (42-b.x-x)*f
+                            y += (43-b.y-y)*f
+                        }
+                        Kind.BAD -> y += p*p*175
+                        else -> Unit
+                    }
+                    save()
+                    translate(x,y)
+                    val size = (if (b.kind==Kind.FLASH) 24f else 13f)*fade
+                    scale(size,size)
+                    rotate(if (b.kind==Kind.FLASH) 60f*i else 26f*sin(a))
+                    val shape = when (b.kind) {
+                        Kind.LUCK -> heart
+                        Kind.FLASH -> bolt
+                        else -> star
+                    }
+                    drawPath(shape,fill(WHITE,.24f))
+                    drawPath(shape,fill(if (b.kind==Kind.FLASH) colors[1] else color))
+                    restore()
+                }
+            }
+        }
+        restore()
+        // Keep the text clear of the score bar and the time-stop targets.
+        val half = 20f + 9f * message.length
+        val x = b.x.coerceIn(half+4,w-half-4)
+        val y = if (b.kind == Kind.LUCK) h-72f else (b.y-34-35*ease).coerceAtLeast(104f)
+        save()
+        translate(x,y)
+        val size = min(1f, 6f*(1f-p)) * (1f-.22f*(1f-6f*p).coerceAtLeast(0f))
+        scale(size,size)
+        drawRoundRect(-half,-21f,half,21f,21f,21f,fill(charcoal))
+        drawRoundRect(-half,-21f,half,21f,21f,21f,fill(color,3f))
+        label(message,0f,0f,18f,WHITE)
+        restore()
+    }
+
     private fun Canvas.burst(effect: Burst) {
         val b = effect.b
         val p = effect.age/.85f
+        if (effect.message.isNotEmpty()) {
+            birdHit(b,effect.message,p)
+            return
+        }
         val a = min(1f,p*1.52f)
         if (a<1) {
             val alpha = ((1-a)*255).toInt()
@@ -512,14 +550,8 @@ class Scene(private val game: Round, private val meadow: Bitmap) {
                 restore()
             }
         }
-        if (!effect.reward) {
-            if (effect.message.isNotEmpty()) {
-                val px=b.x.coerceIn(100f,w-100)
-                val py=max(110f,b.y-40*a)
-                drawRoundRect(px-98,py-22,px+98,py+22,22f,22f,fill(charcoal))
-                label(effect.message,px,py,18f,WHITE)
-            }
-        } else if (b.kind == Kind.BOMB) {
+        if (!effect.reward) return
+        if (b.kind == Kind.BOMB) {
             val x=b.x.coerceIn(78f,w-78f)
             val y=(b.y-40*a).coerceAtLeast(110f)
             drawRoundRect(x-73,y-21,x+73,y+21,18f,18f,fill(charcoal))
@@ -614,7 +646,7 @@ class Scene(private val game: Round, private val meadow: Bitmap) {
         label("第 ${game.level} 关  ·  ${game.budget} 秒收集 ${game.goal} 星",cx,y+size*.94f,17f,ink)
         button(startY,"开始闯关")
         card(cx,startY+83,140f,30f)
-        bird(cx-102,startY+85,18f,Kind.LUCK)
+        bird(cx-102,startY+84,22f,Kind.LUCK)
         label("角色卡片 · 听故事",cx+19,startY+83,20f,ink)
         card(cx,startY+149,140f,21f)
         bomb(cx-111,startY+151,12f)
