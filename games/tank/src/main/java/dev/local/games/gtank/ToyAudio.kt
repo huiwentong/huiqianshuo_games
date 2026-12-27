@@ -39,7 +39,7 @@ internal class ToyAudio(private val context: Context) {
         music?.start()
     }
 
-    fun effects(fired: Boolean, damaged: Boolean, destroyed: Boolean, ended: Boolean) {
+    fun effects(fired: Boolean, damaged: Boolean, destroyed: Boolean, ended: Boolean, picked: Boolean = false) {
         if (!settings.sound) return
         fun play(id: Int, level: Float) {
             streams[cursor] = pool.play(id, level, level, 1, 0, 1f)
@@ -47,6 +47,7 @@ internal class ToyAudio(private val context: Context) {
         }
         if (ended) play(bell, .85f)
         else {
+            if (picked) play(bell, .5f)
             if (fired) play(fire, .27f)
             if (destroyed) play(pop, .9f) else if (damaged) play(hit, .65f)
         }

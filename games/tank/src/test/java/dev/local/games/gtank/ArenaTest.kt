@@ -19,9 +19,12 @@ class ArenaTest {
         assertEquals(10,fields.map { it.tiles }.distinct().size)
         for (field in fields) {
             field.tiles.chunked(W).forEach { assertEquals(it,it.reversed()) }
-            val paths = field.tiles.indices.filter { field.tiles[it]=='.' }.toSet()
+            val paths = field.tiles.indices.filter { field.tiles[it] in GROUND }.toSet()
             val points = setOf(115,131,116,130,218,215,221,21,28,35)
             assertTrue(field.name,paths.containsAll(points))
+            assertTrue(points.all { field.tiles[it]=='.' })
+            assertTrue("marg".all { it in field.tiles })
+            assertEquals(4,field.tiles.count { it=='s' })
             val seen=mutableSetOf(20)
             val queue=ArrayDeque<Int>()
             queue.add(20)
@@ -235,35 +238,187 @@ class ArenaTest {
         assertTrue(b.result!!.contains("平局"))
     }
 
-    @Test fun tenStagesThreeWavesAndNoFriendlyFire() {
+    @Test fun tenStagesHaveCompleteReinforcementSchedulesAndNoFriendlyFire() {
+        val totals=listOf(30,31,32,42,43,44,56,57,58,72)
         for (level in fields.indices) {
             val b=arena(Mode.TEAM,level)
             b.shots.add(Shot(0,218,1)); b.shots.add(Shot(0,221,1))
             b.tick(idle)
-            assertEquals(10,b.bases.single().hp)
+            assertEquals(HQ_ARMOR,b.bases.single().hp)
             assertEquals(4,b.tanks[1].hp)
-            for (wave in 1..3) {
-                if (wave>1) repeat(60) { b.tick(idle) }
-                assertEquals(wave,b.wave)
-                assertEquals(4+level/3,b.tanks.size)
-                assertEquals(level==9 && wave==3,b.tanks.any { it.kind==Kind.BOSS })
+            assertEquals(2,b.sent)
+            var bosses=0
+            while (b.result==null && b.ticks<6000) {
+                assertTrue(b.tanks.size<=2+b.plan.cap)
                 for (enemy in b.tanks.drop(2)) {
-                    enemy.wait=100
-                    repeat(enemy.hp) { b.shots.add(Shot(0,enemy.pos,1)) }
+                    if (enemy.kind==Kind.BOSS) {
+                        bosses++
+                        assertEquals(b.plan.waves,b.wave)
+                        assertEquals(b.plan.size(b.wave),b.sent)
+                    }
+                    repeat(enemy.hp) { b.shots.add(Shot(0,enemy.x,enemy.y,Vector(1f,0f))) }
                 }
                 b.tick(idle)
             }
-            assertTrue(b.victory)
-            assertEquals(3*(2+level/3),b.kills)
+            assertTrue("level $level",b.victory)
+            assertEquals(totals[level],b.kills)
+            assertEquals(b.plan.total,b.kills)
+            assertEquals(if(level==9) 1 else 0,bosses)
+            assertTrue("minimum wave duration",b.ticks>=1200)
         }
+    }
+
+    @Test fun incomingMarkersPredictGatesAndBaseHasOneSecondGrace() {
+        val b=arena(Mode.TEAM)
+        b.shots.add(Shot(2,218,W))
+        repeat(20) { b.tick(idle) }
+        b.shots.add(Shot(2,218,W))
+        b.shots.add(Shot(2,218,W))
+        b.tick(idle)
+        assertEquals(HQ_ARMOR-2,b.bases.single().hp)
+        assertTrue(b.guardingBase)
+        repeat(30) { b.tick(idle) }
+        assertFalse(b.guardingBase)
+        assertEquals(2,b.batchSeconds)
+        assertEquals(28,b.gate(0))
+        assertTrue(b.pendingBatch>0)
+        repeat(40) { b.tick(idle) }
+        assertTrue(b.tanks.any { it.team==2 && it.home==28 })
+    }
+
+    @Test fun reinforcementCapAndBaseRecovery() {
+        val b=arena(Mode.TEAM)
+        b.tanks.forEach { it.cooldown=200 }
+        repeat(100) { b.tick(idle) }
+        assertEquals(3,b.sent)
+        assertEquals(3,b.tanks.size-2)
+        b.bases.single().hp=12
+        while (!b.betweenWaves && b.ticks<800) {
+            for (enemy in b.tanks.drop(2)) {
+                repeat(enemy.hp) { b.shots.add(Shot(0,enemy.x,enemy.y,Vector(1f,0f))) }
+            }
+            b.tick(idle)
+        }
+        assertTrue(b.betweenWaves)
+        b.tick(idle)
+        assertEquals(16,b.bases.single().hp)
+        repeat(79) { b.tick(idle) }
+        assertEquals(2,b.wave)
+        assertEquals(16,b.bases.single().hp)
+    }
+
+    @Test fun terrainChangesTravelRepairAndCover() {
+        fun travel(tile: Char): Float {
+            val b=arena()
+            b.tiles[116]=tile
+            b.tick(intArrayOf(-W,0))
+            return 6.5f-b.tanks[0].y
+        }
+        assertEquals(.55f*travel('.'),travel('m'),.001f)
+        assertEquals(1.55f*travel('.'),travel('a'),.001f)
+        val b=arena()
+        val t=b.tanks[0]
+        b.tiles[t.pos]='r'
+        t.hp=2
+        repeat(19) { b.tick(idle) }
+        assertEquals(2,t.hp)
+        b.tick(idle)
+        assertEquals(3,t.hp)
+        b.tiles[t.pos]='g'
+        repeat(2) { b.shots.add(Shot(1,t.pos,1)) }
+        b.tick(idle)
+        assertEquals(2,t.hp)
+        repeat(80) { b.tick(idle) }
+        assertEquals(0,t.cover)
+    }
+
+    @Test fun suppliesRotateStackExpireAndClearOnDeath() {
+        val b=arena()
+        val t=b.tanks[0]
+        val item=b.supplies.first()
+        val next=b.supplies.last()
+        assertEquals(item.boost,b.supplies[1].boost)
+        t.pos=item.pos
+        b.tick(idle)
+        assertEquals(1,b.pickups)
+        assertTrue(t.active(Boost.RAPID))
+        assertEquals(Boost.SPREAD,item.boost)
+        assertEquals(4,t.cooldown)
+        t.pos=next.pos
+        b.tick(idle)
+        assertTrue(t.active(Boost.SPREAD))
+        repeat(4) { b.tick(idle) }
+        assertEquals(3,b.shots.count { it.team==0 })
+        t.pos=t.home
+        repeat(195) { b.tick(idle) }
+        assertFalse(t.active(Boost.RAPID))
+        assertTrue(t.active(Boost.SPREAD))
+        repeat(80) { b.tick(idle) }
+        t.pos=item.pos
+        b.tick(idle)
+        assertEquals(3,b.pickups)
+        repeat(4) { b.shots.add(Shot(1,t.pos,1)) }
+        b.tick(idle)
+        assertTrue(t.buffs.all { it==0 })
+    }
+
+    @Test fun supplyPairsAreMirroredAndShieldsExpireWithoutStacking() {
+        for (level in fields.indices) {
+            val b=arena(Mode.DUEL,level)
+            for ((left,right) in b.supplies.chunked(2)) {
+                assertEquals(left.pos/W,right.pos/W)
+                assertEquals(W-1-left.pos%W,right.pos%W)
+                assertEquals(left.boost,right.boost)
+            }
+        }
+        val b=arena()
+        val t=b.tanks[0]
+        val item=b.supplies.first()
+        item.boost=Boost.SHIELD
+        t.pos=item.pos
+        b.tick(idle)
+        repeat(80) { b.tick(idle) }
+        val other=b.supplies[1]
+        other.boost=Boost.SHIELD
+        t.pos=other.pos
+        b.tick(idle)
+        assertEquals(120,t.buffs[Boost.SHIELD.ordinal])
+        repeat(120) { b.tick(idle) }
+        assertFalse(t.invulnerable)
+    }
+
+    @Test fun shieldHeavyShotAndDash() {
+        val b=arena()
+        val t=b.tanks[0]
+        val item=b.supplies.first()
+        for (boost in listOf(Boost.SHIELD,Boost.DASH,Boost.POWER)) {
+            item.boost=boost
+            item.collect(t,0)
+        }
+        b.shots.add(Shot(1,t.pos,1))
+        b.tick(intArrayOf(-W,0))
+        assertEquals(4,t.hp)
+        assertEquals(6.15f,t.y,.001f)
+        assertEquals(2,b.shots.first { it.team==0 }.damage)
+        b.shots.add(Shot(0,16.5f,6.5f,Vector(1f,0f),2))
+        b.tick(idle)
+        assertEquals(2,b.tanks[1].hp)
     }
 
     @Test fun lossTakesPrecedenceWhenTheLastWaveEnds() {
         val b=arena(Mode.TEAM)
-        b.wave=3
-        b.bases.single().hp=1
-        b.shots.add(Shot(2,218,W))
-        b.tick(idle)
+        while (b.ticks<3000) {
+            if (b.wave==b.plan.waves && b.sent==b.plan.size(b.wave)) {
+                b.bases.single().hp=1
+                b.shots.add(Shot(2,218,W))
+            }
+            for (enemy in b.tanks.drop(2)) {
+                repeat(enemy.hp) { b.shots.add(Shot(0,enemy.x,enemy.y,Vector(1f,0f))) }
+            }
+            b.tick(idle)
+            if (b.result!=null) break
+        }
+        assertEquals(b.plan.total,b.kills)
         assertFalse(b.victory)
         assertEquals("基地失守",b.result)
     }
@@ -287,13 +442,15 @@ class ArenaTest {
             val input=IntArray(2)
             val t=b.tanks[side]
             val edge=if (side==0) 18 else 0
-            fun drive(d: Int, stop: () -> Boolean) {
-                input[side]=d
-                repeat(150) {
-                    if (stop()) return
-                    b.tick(input)
+            val c=Controls()
+            c.press(b.tanks, 1, t.x, t.y)
+            fun drive(p: Int) {
+                c.drag(1,p%W+.5f,p/W+.5f)
+                repeat(1500) {
+                    if (c.aim(side,t).length<.001f) return
+                    b.step(c)
                 }
-                fail("stuck on map $level, player $side")
+                fail("stuck on map $level, player $side, target $p")
             }
             val previous=mutableMapOf(t.pos to -1)
             val queue=ArrayDeque<Int>()
@@ -303,17 +460,15 @@ class ArenaTest {
                 for (d in directions) {
                     val q=neighbor(p,d)
                     val flank = 6*W + if (side==0) 3 else 15
-                    if (q<0 || q in previous || b.tiles[q]!='.' || (q/W>=6 && q!=flank)) continue
+                    if (q<0 || q in previous || b.tiles[q] !in GROUND || (q/W>=6 && q!=flank)) continue
                     previous[q]=p
                     queue.add(q)
                 }
             }
             val path=generateSequence(edge) { previous[it] }.takeWhile { it>=0 }.toList().reversed()
             assertEquals(t.pos,path.first())
-            for (next in path.drop(1)) drive(next-t.pos) {
-                kotlin.math.abs(t.x-(next%W+.5f)) < .13f && kotlin.math.abs(t.y-(next/W+.5f)) < .13f
-            }
-            drive(W) { t.y>=6.35f }
+            for (next in path.drop(1)) drive(next)
+            drive(6*W+edge)
             input[side]=if (side==0) -1 else 1
             b.tick(input)
             repeat(150) { b.tick(idle) }
@@ -328,7 +483,7 @@ class ArenaTest {
                 b.tick(idle)
                 val active=b.tanks.filter { it.hp>0 }
                 for ((j,t) in active.withIndex()) {
-                    assertTrue(b.tiles[t.pos]=='.')
+                    assertTrue(b.tiles[t.pos] in GROUND)
                     for (other in active.take(j)) {
                         assertTrue(kotlin.math.abs(t.x-other.x)>=.84f || kotlin.math.abs(t.y-other.y)>=.84f)
                     }

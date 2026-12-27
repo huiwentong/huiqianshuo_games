@@ -34,7 +34,7 @@ class GameActivity : ComponentActivity() {
     }
 }
 
-private enum class Page { MODES, MAPS, PLAY, PAUSE, END }
+private enum class Page { MODES, MAPS, PLAY, PAUSE, END, GUIDE }
 private data class Button(val bounds: RectF, val action: () -> Unit)
 
 private class Battlefield(private val host: GameActivity) : View(host) {
@@ -49,6 +49,19 @@ private class Battlefield(private val host: GameActivity) : View(host) {
         Rect(79,486,348,768), Rect(494,484,759,768), Rect(856,433,1225,788),
         Rect(28,853,399,1216), Rect(458,877,792,1197), Rect(850,846,1227,1211)
     )
+    private val extras = BitmapFactory.decodeResource(resources, R.drawable.tank_bonus)
+    private val icons = arrayOf(
+        Rect(51,53,388,393),
+        Rect(456,54,792,394),
+        Rect(864,54,1204,394),
+        Rect(46,452,391,792),
+        Rect(444,444,802,805),
+        Rect(853,443,1209,806),
+        Rect(33,834,404,1211),
+        Rect(438,833,814,1210),
+        Rect(844,833,1217,1210)
+    )
+    private var guideBack = Page.MAPS
     private val dest = RectF()
     private val spritePaint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
     private val boardLeft = 134f
@@ -135,6 +148,7 @@ private class Battlefield(private val host: GameActivity) : View(host) {
             Page.PLAY -> show(Page.PAUSE)
             Page.PAUSE -> show(Page.PLAY)
             Page.END -> show(Page.MAPS)
+            Page.GUIDE -> show(guideBack)
         }
     }
 
@@ -152,6 +166,7 @@ private class Battlefield(private val host: GameActivity) : View(host) {
     private fun advance() {
         val now = SystemClock.uptimeMillis()
         if (now-last > 250) last = now-250
+        val pickups = battle.pickups
         val before = battle.hits
         val shots = battle.volleys
         val lost = battle.destroyed
@@ -169,7 +184,7 @@ private class Battlefield(private val host: GameActivity) : View(host) {
                 return
             }
         }
-        sound.effects(shots != battle.volleys, before != battle.hits, lost != battle.destroyed, false)
+        sound.effects(shots != battle.volleys, before != battle.hits, lost != battle.destroyed, false, pickups != battle.pickups)
         postInvalidateOnAnimation()
     }
 
@@ -214,6 +229,7 @@ private class Battlefield(private val host: GameActivity) : View(host) {
         when (page) {
             Page.MODES -> c.menu()
             Page.MAPS -> c.maps()
+            Page.GUIDE -> c.guide()
             else -> {
                 c.scene()
                 if (page != Page.PLAY) c.overlay()
@@ -258,14 +274,55 @@ private class Battlefield(private val host: GameActivity) : View(host) {
             val bases = if (mode==Mode.TEAM) listOf(218) else listOf(115,131)
             bases.forEachIndexed { j,p -> sprite(5+j,p%W+.5f,p/W+.5f,1.6f) }
             restore()
-            label("${i+1}  ${f.name}",x+74,y+121,16f,ink)
+            label("${i+1}  ${f.name}",x+74,y+if (mode==Mode.TEAM) 111f else 121f,16f,ink)
+            if (mode==Mode.TEAM) {
+                val plan=Campaign(i)
+                label("${plan.waves} 波 · ${plan.total} 辆",x+74,y+131,13f,panel)
+            }
             if (open) buttons.add(Button(RectF(x,y,x+148,y+144)) { start(i) })
             else {
                 box(x,y,148f,144f,0xb04c3723.toInt(),12f)
                 label("待解锁",x+74,y+56,16f,pale)
             }
         }
-        label("砖墙可击碎     ·     钢墙挡炮弹     ·     水面可射击",400f,392f,16f,pale)
+        label("砖墙可击碎   ·   钢墙挡炮弹   ·   水面可射击",312f,391f,16f,pale)
+        guideButton(609f,368f,152f)
+    }
+
+    private fun Canvas.guideButton(x: Float,y: Float,w: Float) {
+        button(x,y,w,"地形与增益",true) { guideBack=page; show(Page.GUIDE) }
+    }
+
+    private fun Canvas.guide() {
+        button(14f,10f,110f,"‹ 返回") { back() }
+        label("地形与增益",400f,31f,26f,pale)
+        box(15f,70f,368f,333f,cream,18f)
+        box(396f,70f,389f,333f,cream,18f)
+        label("方形地块  ·  驶入生效",199f,98f,19f,ink)
+        label("圆形徽章  ·  拾取后 14 秒换新",590f,98f,18f,ink)
+        val terrain = listOf("泥地" to "所有坦克减速 45%", "加速带" to "所有坦克加速 55%",
+            "维修站" to "每秒恢复 1 点装甲", "灌木" to "每 4 秒抵挡一发炮弹")
+        terrain.forEachIndexed { i,(name,desc) ->
+            val y=152f+i*63f
+            icon(i,63f,y,47f)
+            label(name,136f,y,17f,ink)
+            label(desc,271f,y,15f,ink)
+        }
+        label("维修站和灌木只帮助玩家",199f,381f,14f,panel)
+        Boost.entries.forEachIndexed { i,boost ->
+            val y=144f+i*50f
+            icon(boost.icon,439f,y,42f)
+            label(boost.title,498f,y,17f,ink)
+            label(boost.detail,615f,y,15f,ink)
+            label("${boost.seconds} 秒",744f,y,15f,panel)
+        }
+        label("不同增益可叠加，同类刷新，阵亡清空",590f,381f,14f,panel)
+    }
+
+    private fun Canvas.icon(id: Int,x: Float,y: Float,size: Float) {
+        val r=size/2
+        dest.set(x-r,y-r,x+r,y+r)
+        drawBitmap(extras,icons[id],dest,spritePaint)
     }
 
     private fun Canvas.sprite(id: Int, x: Float, y: Float, size: Float) {
@@ -284,6 +341,7 @@ private class Battlefield(private val host: GameActivity) : View(host) {
             box(x+.02f,y+.05f,.95f,.91f,
                 if (p%2==0) 0xfface08d.toInt() else 0xffa7db89.toInt(),.10f)
             when (tiles[p]) {
+                'm','a','r','g' -> icon("marg".indexOf(tiles[p]),x+.5f,y+.5f,.99f)
                 '#','b' -> {
                     box(x+.04f,y+.10f,.98f,.96f,0x38244220,.15f)
                     sprite(if (tiles[p]=='b') 3 else 4,x+.5f,y+.48f,1.02f)
@@ -313,7 +371,15 @@ private class Battlefield(private val host: GameActivity) : View(host) {
         val b=battle
         val f=fields[b.level]
         val status=when(mode) {
-            Mode.TEAM -> "基地 ${b.bases[0].hp}/10    第 ${maxOf(1,b.wave)} 波 / 3    击毁 ${b.kills}"
+            Mode.TEAM -> {
+                val next = when {
+                    b.betweenWaves -> "整备 ${if (b.waveDelay==0) 4 else (b.waveDelay+19)/20}秒"
+                    b.tanks.size==2 && b.pendingBatch>0 -> "增援 ${b.batchSeconds}秒"
+                    b.wave==0 -> "守卫基地"
+                    else -> "本波剩 ${b.plan.size(b.wave)-b.sent+b.tanks.size-2}"
+                }
+                "${maxOf(1,b.wave)}/${b.plan.waves} 波    $next    击毁 ${b.kills}/${b.plan.total}"
+            }
             Mode.CHAOS -> "紫军增援 ${8-b.ticks/20%8} 秒    击毁 ${b.kills}"
             Mode.DUEL -> "摧毁敌方基地"
         }
@@ -323,14 +389,44 @@ private class Battlefield(private val host: GameActivity) : View(host) {
         translate(boardLeft,topEdge)
         scale(cell,cell)
         terrain(b.tiles)
-        b.bases.forEach { sprite(5+it.team,it.pos%W+.5f,it.pos/W+.5f,1.15f) }
+        if (b.batchSeconds in 1..2) {
+            for (i in 0 until b.pendingBatch) {
+                val x=b.gate(i)%W+.5f
+                box(x-.44f,.06f,.88f,.74f,colors[2],.22f)
+                label("▼",x,.43f,.52f)
+            }
+        }
+        for (drop in b.supplies) {
+            val x=drop.pos%W+.5f
+            val y=drop.pos/W+.5f
+            if (b.ticks>=drop.readyAt) {
+                paint.color=0x99fff8c2.toInt()
+                drawCircle(x,y,.51f,paint)
+                icon(drop.boost.icon,x,y,.88f+.045f*kotlin.math.sin(b.ticks*.25f))
+            } else {
+                paint.color=0x66425c36
+                drawCircle(x,y,.29f,paint)
+                label(((drop.readyAt-b.ticks+19)/20).toString(),x,y,.38f)
+            }
+        }
+        b.bases.forEach {
+            if (b.guardingBase) {
+                paint.color=0x99ffffff.toInt()
+                drawCircle(it.pos%W+.5f,it.pos/W+.5f,.69f,paint)
+            }
+            sprite(5+it.team,it.pos%W+.5f,it.pos/W+.5f,1.15f)
+        }
         b.tanks.forEachIndexed { i,t ->
             if (t.hp==0) return@forEachIndexed
             val x=t.x
             val y=t.y
             val col=colors[min(i,2)]
-            if (t.shield>0 || (i<2 && (countdown>0 || controls.owners[i]>=0))) {
-                paint.color=if (t.shield>0) Color.WHITE else col
+            if (i<2 && b.tiles[t.pos]=='g' && t.cover==0) {
+                paint.color=0xffb4ff36.toInt()
+                drawCircle(x,y,.57f,paint)
+            }
+            if (t.invulnerable || (i<2 && (countdown>0 || controls.owners[i]>=0))) {
+                paint.color=if (t.invulnerable) Color.WHITE else col
                 paint.style=Paint.Style.STROKE
                 paint.strokeWidth=.095f
                 drawCircle(x,y,.66f,paint)
@@ -350,8 +446,8 @@ private class Battlefield(private val host: GameActivity) : View(host) {
         b.shots.forEach {
             val x=it.x
             val y=it.y
-            paint.color=if (it.team==2) colors[2] else 0xffee7200.toInt()
-            drawCircle(x,y,.17f,paint)
+            paint.color=if (it.team==2) colors[2] else if (it.damage>1) Color.RED else 0xffee7200.toInt()
+            drawCircle(x,y,if (it.damage>1) .22f else .17f,paint)
             paint.color=Color.WHITE
             drawCircle(x,y,.10f,paint)
         }
@@ -368,7 +464,10 @@ private class Battlefield(private val host: GameActivity) : View(host) {
             }
         }
         restore()
-        if (page==Page.PLAY) button(692f,8f,96f,"暂停") { show(Page.PAUSE) }
+        if (page==Page.PLAY) {
+            button(692f,8f,96f,"暂停") { show(Page.PAUSE) }
+            button(10f,8f,108f,"图鉴") { guideBack=Page.PAUSE; show(Page.GUIDE) }
+        }
         for (i in 0..1) {
             val x=if (i==0) 64f else 736f
             val t=b.tanks[i]
@@ -382,8 +481,35 @@ private class Battlefield(private val host: GameActivity) : View(host) {
                 drawCircle(x-30+20*j,240f,8f,paint)
             }
             val base=b.bases[if (b.team) 0 else i]
-            label("基地 ${base.hp}/${if (b.team) 10 else 8}",x,268f,15f,ink)
-            sprite(7,x,361f,52f)
+            label("基地 ${base.hp}/${if (b.team) HQ_ARMOR else 8}",x,268f,15f,ink)
+            val boostName=t.lastPickup?.title
+            val effect = when {
+                t.hp==0 -> ""
+                boostName!=null && b.ticks-t.pickedAt<28 -> "获得$boostName"
+                else -> when(b.tiles[t.pos]) {
+                    'm' -> "泥地减速"
+                    'a' -> "加速带"
+                    'r' -> if (t.hp==4) "装甲已满" else "维修中"
+                    'g' -> if (t.cover==0) "掩护就绪" else "掩护 ${(t.cover+19)/20}s"
+                    else -> ""
+                }
+            }
+            if (t.repair>0) {
+                box(x-38,282f,76f,6f,ink,3f)
+                box(x-38,282f,76f*t.repair/TICKS_PER_SECOND,6f,grass,3f)
+            }
+            if (effect.isNotEmpty()) label(effect,x,313f,15f,pale)
+            var slot=0
+            val buffCount=t.buffs.count { it>0 }
+            for (boost in Boost.entries) if (t.active(boost)) {
+                val columns=min(3,buffCount-3*(slot/3))
+                val bx=x+33f*(slot%3-(columns-1)*.5f)
+                val by=338f+43f*(slot/3)
+                icon(boost.icon,bx,by,27f)
+                label("${(t.buffs[boost.ordinal]+19)/20}s",bx,by+19,12f,pale)
+                slot++
+            }
+            if (effect.isEmpty() && slot==0) sprite(7,x,359f,50f)
         }
         if (countdown>0 && page==Page.PLAY) {
             box(182f,150f,436f,128f,cream,18f)
@@ -399,6 +525,7 @@ private class Battlefield(private val host: GameActivity) : View(host) {
         label(battle.result ?: "已暂停",400f,121f,25f,ink)
         val more=battle.victory && battle.level<9
         if (page==Page.PAUSE) {
+            guideButton(322f,350f,156f)
             button(206f,161f,120f,"继续游戏",true) { show(Page.PLAY) }
             button(340f,161f,120f,if (audio.music) "音乐 开" else "音乐 关") {
                 audio.music=!audio.music; invalidate()
