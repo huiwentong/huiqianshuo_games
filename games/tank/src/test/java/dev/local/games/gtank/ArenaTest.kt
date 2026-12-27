@@ -9,6 +9,12 @@ class ArenaTest {
     private val idle = IntArray(2)
     private fun arena(mode: Mode = Mode.DUEL, level: Int = 0) = Arena(mode,level,fields[level])
 
+    private fun Arena.tick(input: IntArray) {
+        val c = Controls()
+        for (i in 0..1) if (input[i]!=0) c.key(i,input[i],true)
+        repeat(STEPS) { step(c) }
+    }
+
     @Test fun allMapsAreDistinctSymmetricAndConnected() {
         assertEquals(10,fields.map { it.tiles }.distinct().size)
         for (field in fields) {
@@ -41,11 +47,12 @@ class ArenaTest {
         c.drag(17, 17f, 6f)
         c.drag(9, 1f, 6f)
         c.drag(42, 16f, 1f)
-        assertArrayEquals(intArrayOf(1,-1), c.update(b.tanks))
+        assertTrue(c.aim(0,b.tanks[0]).x>0 && c.aim(1,b.tanks[1]).x<0)
         c.lift(17)
-        assertArrayEquals(intArrayOf(0,-1), c.update(b.tanks))
+        assertEquals(0f,c.aim(0,b.tanks[0]).length)
+        assertTrue(c.aim(1,b.tanks[1]).x<0)
         c.clear()
-        assertArrayEquals(idle,c.moves)
+        assertEquals(0f,c.aim(1,b.tanks[1]).length)
         assertArrayEquals(intArrayOf(-1,-1),c.owners)
     }
 
@@ -57,19 +64,22 @@ class ArenaTest {
         assertEquals(-1,c.owners[0])
         c.press(b.tanks, 8, 2.8f, 6.5f)
         c.drag(8, 2.85f, 6.6f)
-        assertArrayEquals(idle,c.update(b.tanks))
+        repeat(10) { b.step(c) }
+        assertEquals(2.55f,b.tanks[0].x,.001f)
+        assertEquals(6.6f,b.tanks[0].y,.001f)
         c.drag(8, 2.8f, 4.5f)
-        repeat(12) { b.tick(c.update(b.tanks)) }
+        repeat(120) { b.step(c) }
         assertEquals(5*W+2,b.tanks[0].pos) // Steel at (2,4) blocks the drag.
-        assertEquals(-W,c.moves[0])
+        assertTrue(b.tanks[0].y in 5.42f..5.45f)
         c.drag(8, 1.8f, 5.5f)
-        repeat(10) { b.tick(c.update(b.tanks)) }
+        repeat(100) { b.step(c) }
         assertEquals(5*W+1,b.tanks[0].pos)
-        assertEquals(0,c.moves[0])
+        assertEquals(0f,c.aim(0,b.tanks[0]).length,.001f)
         c.drag(8, .8f, 5.5f)
-        assertEquals(-1,c.update(b.tanks)[0])
+        assertTrue(c.aim(0,b.tanks[0]).x<0)
         b.tanks[0].hp = 0
-        assertEquals(0,c.update(b.tanks)[0])
+        b.tanks[0].recovery = 60
+        b.step(c)
         c.press(b.tanks, 10, 1.5f, 5.5f)
         assertEquals(-1,c.owners[0])
     }
@@ -80,16 +90,16 @@ class ArenaTest {
         c.key(0, 1, true)
         c.key(1, -1, true)
         c.key(0, W, true)
-        assertArrayEquals(intArrayOf(W,-1), c.update(b.tanks))
+        assertEquals(Vector(1f,1f),c.aim(0,b.tanks[0]))
         c.key(0, W, false)
         c.press(b.tanks, 7, 2.5f, 6.5f)
         c.drag(7, 2.5f, 4.5f)
-        assertArrayEquals(intArrayOf(-W,-1), c.update(b.tanks))
+        assertEquals(Vector(0f,-2f),c.aim(0,b.tanks[0]))
         c.lift(7)
-        assertArrayEquals(intArrayOf(1,-1), c.update(b.tanks))
+        assertTrue(c.aim(0,b.tanks[0]).x>0 && c.aim(1,b.tanks[1]).x<0)
         c.press(b.tanks, 9, 16.5f, 6.5f)
         c.clear()
-        assertArrayEquals(idle, c.update(b.tanks))
+        assertEquals(0f,c.aim(0,b.tanks[0]).length)
         assertArrayEquals(intArrayOf(-1,-1), c.owners)
     }
 
@@ -97,8 +107,9 @@ class ArenaTest {
         val b = arena()
         repeat(4) { b.shots.add(Shot(1,116,1)) }
         b.tick(idle)
-        assertTrue(b.bursts.any { it.pos == 116 && it.large })
-        assertTrue(b.bursts.any { it.pos == 129 && !it.large })
+        assertTrue(b.bursts.any { it.x == 2.5f && it.large })
+        b.tick(idle)
+        assertTrue(b.bursts.any { it.x.toInt() == 15 && !it.large })
         repeat(5) { b.tick(idle) }
         assertTrue(b.bursts.isNotEmpty())
         b.tick(idle)
@@ -107,6 +118,7 @@ class ArenaTest {
 
     @Test fun parkedTanksKeepFiringAndBrickBreaks() {
         val b=arena()
+        b.tick(idle)
         b.tick(idle)
         assertEquals('.',b.tiles[117])
         assertEquals(116,b.tanks[0].pos)
@@ -117,6 +129,74 @@ class ArenaTest {
         assertEquals('#',b.tiles[123])
         assertEquals(2,b.tanks.size)
         assertNull(b.result)
+    }
+
+    @Test fun arbitraryHeadingMovesAndFiresWithoutSnapping() {
+        val b=arena(Mode.TEAM)
+        val c=Controls()
+        val t=b.tanks[0]
+        c.press(b.tanks,3,t.x,t.y)
+        c.drag(3,t.x+1.2f,t.y-.5f)
+        repeat(20) { b.step(c) }
+        assertEquals(6.5f+.5f*12/13,t.x,.001f)
+        assertEquals(11.5f-.5f*5/13,t.y,.001f)
+        val shot=b.shots.first { it.team==0 }
+        assertEquals(12f/13,shot.facing.x,.001f)
+        assertEquals(-5f/13,shot.facing.y,.001f)
+        c.lift(3)
+        val stopped=Vector(t.x,t.y)
+        repeat(100) { b.step(c) }
+        assertEquals(stopped,Vector(t.x,t.y))
+        assertEquals(shot.facing.x,t.facing.x,.001f)
+        assertEquals(shot.facing.y,t.facing.y,.001f)
+    }
+
+    @Test fun turnsOnTheNextStepAndSlidesAlongSteel() {
+        val b=arena()
+        val t=b.tanks[0]
+        val c=Controls()
+        b.tiles[117]='#'
+        c.press(b.tanks,4,t.x,t.y)
+        c.drag(4,4.5f,5.5f)
+        repeat(30) { b.step(c) }
+        assertTrue(t.x in 2.55f..2.58f)
+        // As the tank slides, the remaining vector points increasingly into the wall.
+        assertTrue(t.y in 6.15f..6.25f)
+        val x=t.x
+        val y=t.y
+        c.drag(4,x-.3f,y+.4f)
+        b.step(c)
+        assertEquals(x-.015f,t.x,.001f)
+        assertEquals(y+.020f,t.y,.001f)
+    }
+
+    @Test fun allAnglesHaveTheSameSpeed() {
+        for (degrees in 0 until 360 step 7) {
+            val angle=Math.toRadians(degrees.toDouble())
+            val dx=kotlin.math.cos(angle).toFloat()
+            val dy=kotlin.math.sin(angle).toFloat()
+            val b=arena(Mode.TEAM)
+            val t=b.tanks[0]
+            val c=Controls()
+            c.press(b.tanks,1,t.x,t.y)
+            c.drag(1,t.x+dx,t.y+dy)
+            repeat(10) { b.step(c) }
+            assertEquals(6.5f+.25f*dx,t.x,.001f)
+            assertEquals(11.5f+.25f*dy,t.y,.001f)
+        }
+    }
+
+    @Test fun obliqueShotsHitOffCentreAndCannotSkipSteel() {
+        val b=arena()
+        val t=b.tanks[1]
+        t.x=7.25f; t.y=1.75f
+        b.shots.add(Shot(0,5.25f,.25f,Vector(.8f,.6f)))
+        repeat(6) { b.tick(idle) }
+        assertEquals(3,t.hp)
+        b.tiles[1*W+6]='#'
+        b.shots.add(Shot(0,5.25f,.25f,Vector(.8f,.6f)))
+        repeat(6) { b.tick(idle) }
+        assertEquals(3,t.hp)
     }
 
     @Test fun waterStopsTracksButNotShots() {
@@ -230,8 +310,10 @@ class ArenaTest {
             }
             val path=generateSequence(edge) { previous[it] }.takeWhile { it>=0 }.toList().reversed()
             assertEquals(t.pos,path.first())
-            for (next in path.drop(1)) drive(next-t.pos) { t.pos==next }
-            drive(W) { t.pos/W==6 }
+            for (next in path.drop(1)) drive(next-t.pos) {
+                kotlin.math.abs(t.x-(next%W+.5f)) < .13f && kotlin.math.abs(t.y-(next/W+.5f)) < .13f
+            }
+            drive(W) { t.y>=6.35f }
             input[side]=if (side==0) -1 else 1
             b.tick(input)
             repeat(150) { b.tick(idle) }
@@ -244,9 +326,13 @@ class ArenaTest {
             val b=arena(mode,i)
             repeat(1200) {
                 b.tick(idle)
-                val active=b.tanks.filter { it.hp>0 }.map { it.pos }
-                assertEquals(active.size,active.distinct().size)
-                assertTrue(active.all { b.tiles[it]=='.' })
+                val active=b.tanks.filter { it.hp>0 }
+                for ((j,t) in active.withIndex()) {
+                    assertTrue(b.tiles[t.pos]=='.')
+                    for (other in active.take(j)) {
+                        assertTrue(kotlin.math.abs(t.x-other.x)>=.84f || kotlin.math.abs(t.y-other.y)>=.84f)
+                    }
+                }
             }
             if (mode==Mode.DUEL) assertEquals(2,b.tanks.size)
         }

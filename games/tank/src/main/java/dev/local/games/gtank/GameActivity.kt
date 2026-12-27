@@ -124,7 +124,7 @@ private class Battlefield(private val host: GameActivity) : View(host) {
 
     private fun start(level: Int) {
         battle = Arena(mode,level,fields[level])
-        countdown = 60
+        countdown = 3000
         show(Page.PLAY)
     }
 
@@ -155,11 +155,10 @@ private class Battlefield(private val host: GameActivity) : View(host) {
         val before = battle.hits
         val shots = battle.volleys
         val lost = battle.destroyed
-        while (now-last >= 50) {
-            last += 50
-            if (countdown > 0) { countdown--; continue }
-            battle.tick(controls.update(battle.tanks))
-            controls.update(battle.tanks)
+        while (now-last >= STEP_MS) {
+            last += STEP_MS
+            if (countdown > 0) { countdown -= STEP_MS; continue }
+            battle.step(controls)
             if (battle.result != null) {
                 if (battle.victory) {
                     unlocked = maxOf(unlocked, min(10,battle.level+2))
@@ -227,7 +226,7 @@ private class Battlefield(private val host: GameActivity) : View(host) {
         button(16f,14f,113f,"‹ 返回大厅") { host.finish() }
         label("双人坦克大战",400f,46f,34f,ink)
         label("双人坦克大战",400f,43f,34f,gold)
-        label("按住自己的坦克拖动   ·   松手停车   ·   自动开火",400f,88f,17f,pale)
+        label("按住坦克 360° 拖动   ·   松手停车   ·   自动开火",400f,88f,17f,pale)
         Mode.entries.forEachIndexed { i,m ->
             val x = 21f+i*256f
             box(x,122f,246f,215f,cream,20f)
@@ -298,10 +297,13 @@ private class Battlefield(private val host: GameActivity) : View(host) {
         }
     }
 
-    private fun Canvas.vehicle(x: Float,y: Float,d: Int,id: Int,r: Float) {
+    private fun Canvas.vehicle(x: Float,y: Float,d: Int,id: Int,r: Float) =
+        vehicle(x,y,heading(d),id,r)
+
+    private fun Canvas.vehicle(x: Float,y: Float,d: Vector,id: Int,r: Float) {
         save()
         translate(x,y)
-        rotate(90f*directions.indexOf(d))
+        rotate(kotlin.math.atan2(d.x,-d.y) * (180f / Math.PI.toFloat()))
         dest.set(-.5f*r,-.68f*r,.5f*r,.51f*r)
         drawBitmap(sheet,sprites[id],dest,spritePaint)
         restore()
@@ -324,8 +326,8 @@ private class Battlefield(private val host: GameActivity) : View(host) {
         b.bases.forEach { sprite(5+it.team,it.pos%W+.5f,it.pos/W+.5f,1.15f) }
         b.tanks.forEachIndexed { i,t ->
             if (t.hp==0) return@forEachIndexed
-            val x=t.pos%W+.5f
-            val y=t.pos/W+.5f
+            val x=t.x
+            val y=t.y
             val col=colors[min(i,2)]
             if (t.shield>0 || (i<2 && (countdown>0 || controls.owners[i]>=0))) {
                 paint.color=if (t.shield>0) Color.WHITE else col
@@ -334,7 +336,7 @@ private class Battlefield(private val host: GameActivity) : View(host) {
                 drawCircle(x,y,.66f,paint)
                 paint.style=Paint.Style.FILL
             }
-            vehicle(x,y,t.dir,if (t.kind==Kind.BOSS) 8 else min(i,2),when(t.kind) {
+            vehicle(x,y,t.facing,if (t.kind==Kind.BOSS) 8 else min(i,2),when(t.kind) {
                 Kind.BOSS -> 1.14f
                 Kind.SCOUT -> .74f
                 Kind.HEAVY -> 1f
@@ -346,8 +348,8 @@ private class Battlefield(private val host: GameActivity) : View(host) {
             }
         }
         b.shots.forEach {
-            val x=it.pos%W+.5f
-            val y=it.pos/W+.5f
+            val x=it.x
+            val y=it.y
             paint.color=if (it.team==2) colors[2] else 0xffee7200.toInt()
             drawCircle(x,y,.17f,paint)
             paint.color=Color.WHITE
@@ -356,8 +358,8 @@ private class Battlefield(private val host: GameActivity) : View(host) {
         b.bursts.forEach { burst ->
             val age = b.ticks - burst.start
             val radius = (age + 1) * if (burst.large) .16f else .10f
-            val x = burst.pos % W + .5f
-            val y = burst.pos / W + .5f
+            val x = burst.x
+            val y = burst.y
             for (i in 0..7) {
                 val angle = i * Math.PI / 4
                 paint.color = if (i % 2 == 0) 0xffff822e.toInt() else 0xfffff9ba.toInt()
@@ -385,8 +387,8 @@ private class Battlefield(private val host: GameActivity) : View(host) {
         }
         if (countdown>0 && page==Page.PLAY) {
             box(182f,150f,436f,128f,cream,18f)
-            label("${(countdown+19)/20}",400f,180f,36f,ink)
-            label("按住蓝色或橙色坦克拖动",400f,218f,18f,ink)
+            label("${(countdown+999)/1000}",400f,180f,36f,ink)
+            label("按住坦克，向任意方向拖动",400f,218f,18f,ink)
             label(f.tip,400f,251f,15f,ink)
         }
     }

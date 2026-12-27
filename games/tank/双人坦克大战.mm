@@ -33,8 +33,8 @@
 </node>
     <node TEXT="转向与停车" ID="ID_100018" FOLDED="true" COLOR="#263e56">
 <font SIZE="13" BOLD="true"/>
-      <node TEXT="按偏移较大的轴取上下左右四向，炮口随车头转动" ID="ID_100019" />
-      <node TEXT="到达目标格或松手立即停车，朝向不变，仍持续射击" ID="ID_100020" />
+      <node TEXT="360° 连续移动，车身、炮口和射线跟随拖动角度" ID="ID_100019" />
+      <node TEXT="到达手指目标位置或松手立即停车，朝向不变，仍持续射击" ID="ID_100020" />
       <node TEXT="顶墙可原地开炮，适合击碎砖墙或卡住路口" ID="ID_100021" />
 </node>
     <node TEXT="火力节奏" ID="ID_100022" FOLDED="true" COLOR="#263e56">
@@ -115,7 +115,7 @@
 </node>
     <node TEXT="19 × 13 方格地图" ID="ID_100066" FOLDED="true" COLOR="#263e56">
 <font SIZE="13" BOLD="true"/>
-      <node TEXT="空地可通行，坦克与基地占格" ID="ID_100067" />
+      <node TEXT="空地可通行，坦克按实际位置与地形、基地及其他车辆碰撞" ID="ID_100067" />
       <node TEXT="砖墙挡车挡弹，挨一炮变成空地" ID="ID_100068" />
       <node TEXT="钢墙永久阻挡车辆与炮弹" ID="ID_100069" />
       <node TEXT="水面阻挡车辆，炮弹可越过水面" ID="ID_100070" />

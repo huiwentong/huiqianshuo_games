@@ -1,6 +1,7 @@
 package dev.local.games.gtank
 
 import kotlin.math.abs
+import kotlin.math.hypot
 
 internal const val W = 19
 internal const val H = 13
@@ -30,7 +31,6 @@ internal fun neighbor(p: Int, d: Int): Int {
 
 internal class Controls {
     val owners = intArrayOf(-1, -1)
-    val moves = IntArray(2)
     private val held = Array(2) { linkedSetOf<Int>() }
 
     fun key(player: Int, direction: Int, down: Boolean) {
@@ -50,15 +50,15 @@ internal class Controls {
         for (i in 0..1) {
             val t = tanks[i]
             if (t.hp == 0) continue
-            val dx = x - (t.pos % W + .5f)
-            val dy = y - (t.pos / W + .5f)
+            val dx = x - t.x
+            val dy = y - t.y
             val squared = dx*dx + dy*dy
             if (squared < distance) { best = i; distance = squared }
         }
         if (best < 0 || owners[best] >= 0) return
         owners[best] = pointer
-        offsetX[best] = x - (tanks[best].pos % W + .5f)
-        offsetY[best] = y - (tanks[best].pos / W + .5f)
+        offsetX[best] = x - tanks[best].x
+        offsetY[best] = y - tanks[best].y
         drag(pointer, x, y)
     }
 
@@ -69,37 +69,21 @@ internal class Controls {
         targetY[i] = y - offsetY[i]
     }
 
-    // Recompute each tick even if Android sends no new MOVE events.
-    fun update(tanks: List<Tank>): IntArray {
-        for (i in 0..1) {
-            val t = tanks[i]
-            if (t.hp == 0) {
-                if (owners[i] >= 0) lift(owners[i])
-                moves[i] = 0
-                continue
-            }
-            if (owners[i] < 0) {
-                moves[i] = held[i].lastOrNull() ?: 0
-                continue
-            }
-            val x = targetX[i] - (t.pos % W + .5f)
-            val y = targetY[i] - (t.pos / W + .5f)
-            moves[i] = when {
-                maxOf(abs(x), abs(y)) <= .52f -> 0
-                abs(x) > abs(y) -> if (x > 0) 1 else -1
-                else -> if (y > 0) W else -W
-            }
-        }
-        return moves
+    fun aim(i: Int, t: Tank): Vector {
+        if (owners[i] >= 0) return Vector(targetX[i]-t.x, targetY[i]-t.y)
+        val keys = held[i]
+        return Vector(axis(keys,1),axis(keys,W))
     }
+
+    private fun axis(keys: Set<Int>, d: Int) =
+        (if (d in keys) 1f else 0f) - (if (-d in keys) 1f else 0f)
 
     fun lift(pointer: Int) {
         val i = owners.indexOf(pointer)
-        if (i >= 0) { owners[i] = -1; moves[i] = 0 }
+        if (i >= 0) owners[i] = -1
     }
     fun clear() {
         owners.fill(-1)
-        moves.fill(0)
         held.forEach { it.clear() }
     }
 }
@@ -108,8 +92,23 @@ internal enum class Kind(val armor: Int, val step: Int, val reload: Int) {
     PLAYER(4, 4, 10), SCOUT(1, 5, 18), ASSAULT(2, 8, 14), HEAVY(4, 12, 16), BOSS(8, 10, 8)
 }
 
-internal class Tank(val team: Int, val home: Int, var dir: Int, val kind: Kind = Kind.PLAYER) {
-    var pos = home
+internal const val STEP_MS = 5
+internal const val STEPS = 50 / STEP_MS
+private const val HALF = .42f
+internal data class Vector(val x: Float, val y: Float) {
+    val length get() = hypot(x,y)
+}
+internal fun heading(d: Int) = Vector((d % W).toFloat(),(d / W).toFloat())
+private fun cell(x: Float,y: Float) = y.toInt()*W + x.toInt()
+
+internal class Tank(val team: Int, val home: Int, dir: Int, val kind: Kind = Kind.PLAYER) {
+    var x = home%W + .5f
+    var y = home/W + .5f
+    var pos: Int
+        get() = cell(x,y)
+        set(p) { x = p%W + .5f; y = p/W + .5f; waypoint = p }
+    var facing = heading(dir)
+    var waypoint = home
     var hp = kind.armor
     var recovery = 0
     var shield = 0
@@ -117,8 +116,11 @@ internal class Tank(val team: Int, val home: Int, var dir: Int, val kind: Kind =
     var wait = 0
 }
 internal class Base(val team: Int, val pos: Int, var hp: Int)
-internal data class Burst(val pos: Int, val start: Int, val large: Boolean)
-internal data class Shot(val team: Int, var pos: Int, val dir: Int)
+internal data class Burst(val x: Float, val y: Float, val start: Int, val large: Boolean)
+internal class Shot(val team: Int, var x: Float, var y: Float, val facing: Vector) {
+    constructor(team: Int, pos: Int, dir: Int): this(team,pos%W+.5f,pos/W+.5f,heading(dir))
+    val pos get() = cell(x,y)
+}
 
 // One tick is 50 ms. A stopped tank keeps its last heading.
 internal class Arena(val mode: Mode, val level: Int, field: Field) {
@@ -141,7 +143,8 @@ internal class Arena(val mode: Mode, val level: Int, field: Field) {
     val victory get() = team && wave == 3 && tanks.size == 2 && bases[0].hp > 0
 
     private fun free(p: Int) = p >= 0 && tiles[p] == '.' &&
-        bases.none { it.pos == p } && tanks.none { it.hp > 0 && it.pos == p }
+        bases.none { it.pos == p } && tanks.none { it.hp > 0 && (overlaps(it,p%W+.5f,p/W+.5f) ||
+            (it.team == 2 && it.waypoint == p)) }
 
     private fun distance(a: Int, b: Int) = abs(a%W-b%W) + abs(a/W-b/W)
     private fun nearby(p: Int) = if (free(p)) p else (0 until CELLS).filter { free(it) }.minBy { distance(it,p) }
@@ -185,7 +188,10 @@ internal class Arena(val mode: Mode, val level: Int, field: Field) {
                 q = neighbor(q,d)
             }
         }
-        if (aim != 0) { t.dir = aim; return 0 }
+        if (aim != 0) {
+            t.facing = heading(aim)
+            return 0
+        }
         val first = IntArray(CELLS)
         val queue = ArrayDeque<Int>()
         queue.add(t.pos)
@@ -202,20 +208,64 @@ internal class Arena(val mode: Mode, val level: Int, field: Field) {
         return 0
     }
 
-    private fun recordHit(pos: Int, large: Boolean = false) {
+    private fun overlaps(other: Tank,x: Float,y: Float) =
+        abs(other.x-x) < 2*HALF && abs(other.y-y) < 2*HALF
+
+    private fun clear(t: Tank,x: Float,y: Float): Boolean {
+        if (x < HALF || y < HALF || x+HALF >= W || y+HALF >= H) return false
+        for (row in (y-HALF).toInt()..(y+HALF).toInt()) {
+            for (col in (x-HALF).toInt()..(x+HALF).toInt()) {
+                val p = row*W+col
+                if (tiles[p]!='.' || bases.any { it.pos==p }) return false
+            }
+        }
+        return tanks.none { it !== t && it.hp > 0 && overlaps(it,x,y) }
+    }
+
+    // Short, independent axis sweeps let the tracks slide along a blocked edge.
+    private fun move(t: Tank, delta: Vector) {
+        val length = delta.length
+        if (length < .001f) return
+        val unit = Vector(delta.x/length,delta.y/length)
+        t.facing = unit
+        val step = minOf(length,1f/(t.kind.step*STEPS))
+        val x = t.x + unit.x*step
+        val y = t.y + unit.y*step
+        if (unit.x != 0f && clear(t,x,t.y)) t.x=x
+        if (unit.y != 0f && clear(t,t.x,y)) t.y=y
+    }
+
+    private fun enemyMove(t: Tank, clock: Boolean) {
+        val dx = t.waypoint%W+.5f-t.x
+        val dy = t.waypoint/W+.5f-t.y
+        if (abs(dx)+abs(dy) < .001f && clock && t.wait <= 0) {
+            val d = steer(t)
+            if (d != 0) {
+                t.facing = heading(d)
+                val q = neighbor(t.pos,d)
+                if (free(q)) t.waypoint = q
+                else t.wait = t.kind.step
+            }
+        }
+        move(t,Vector(t.waypoint%W+.5f-t.x,t.waypoint/W+.5f-t.y))
+    }
+
+    private fun recordHit(s: Shot, large: Boolean = false) {
         hits++
-        bursts.add(Burst(pos, ticks, large))
+        bursts.add(Burst(s.x,s.y,ticks,large))
     }
 
     private fun impact(s: Shot): Boolean {
-        if (s.pos < 0 || tiles[s.pos] == '#') return true
-        if (tiles[s.pos] == 'b') { tiles[s.pos] = '.'; recordHit(s.pos); return true }
+        if (s.x < 0 || s.y < 0 || s.x >= W || s.y >= H || tiles[s.pos]=='#') return true
+        if (tiles[s.pos]=='b') { tiles[s.pos]='.'; recordHit(s); return true }
         bases.firstOrNull { it.pos == s.pos && it.team != s.team }?.let {
-            it.hp = (it.hp-1).coerceAtLeast(0); recordHit(s.pos, it.hp == 0); return true
+            it.hp = (it.hp-1).coerceAtLeast(0); recordHit(s,it.hp==0); return true
         }
-        val t = tanks.firstOrNull { it.hp > 0 && it.team != s.team && it.pos == s.pos } ?: return false
+        val t = tanks.firstOrNull {
+            it.hp > 0 && it.team != s.team && abs(it.x-s.x)<=.5f && abs(it.y-s.y)<=.5f
+        } ?: return false
         if (t.shield == 0) {
-            recordHit(s.pos, t.hp == 1)
+            recordHit(s,t.hp==1)
             if (--t.hp == 0) {
                 destroyed++
                 if (t.team == 2) kills++ else t.recovery = 60
@@ -224,42 +274,42 @@ internal class Arena(val mode: Mode, val level: Int, field: Field) {
         return true
     }
 
-    fun tick(input: IntArray) {
+    // Keep the original 50 ms timers. Resolve movement and projectile hits every 5 ms.
+    private var phase = 0
+    fun step(input: Controls) {
         if (result != null) return
-        ticks++
-        bursts.removeAll { ticks - it.start >= 6 }
-        spawn()
-        tanks.forEachIndexed { i, t ->
+        val clock = phase == 0
+        phase = (phase+1)%STEPS
+        if (clock) {
+            ticks++
+            bursts.removeAll { ticks-it.start >= 6 }
+            spawn()
+        }
+        tanks.forEachIndexed { i,t ->
             if (t.hp == 0) {
-                if (--t.recovery <= 0) {
-                    t.pos = nearby(t.home); t.hp = 4; t.shield = 40
-                    t.wait = 0; t.cooldown = 0
+                if (clock && --t.recovery <= 0) {
+                    t.pos=nearby(t.home); t.hp=4; t.shield=40
+                    t.wait=0; t.cooldown=0
                 }
                 return@forEachIndexed
             }
-            if (t.shield > 0) t.shield--
-            val d = if (i < 2) input[i] else if (t.wait <= 0) steer(t) else 0
-            if (d != 0) {
-                t.dir = d
-                if (t.wait <= 0) {
-                    val q = neighbor(t.pos,d)
-                    if (free(q)) t.pos = q
-                    t.wait = t.kind.step
-                }
-            }
-            t.wait--
-            if (t.cooldown-- <= 0) {
-                if (i < 2) volleys++
-                shots.add(Shot(t.team,t.pos,t.dir))
-                t.cooldown = t.kind.reload-1
+            if (clock && t.shield>0) t.shield--
+            if (i<2) move(t,input.aim(i,t)) else enemyMove(t,clock)
+            if (clock && t.wait>0) t.wait--
+            if (clock && t.cooldown-- <= 0) {
+                if (i<2) volleys++
+                shots.add(Shot(t.team,t.x,t.y,t.facing))
+                t.cooldown=t.kind.reload-1
             }
         }
         shots.removeAll { s ->
-            if (impact(s)) true else if (ticks%2 == 1) {
-                s.pos = neighbor(s.pos,s.dir)
+            if (impact(s)) true else {
+                s.x += s.facing.x * (.5f / STEPS)
+                s.y += s.facing.y * (.5f / STEPS)
                 impact(s)
-            } else false
+            }
         }
+        for (i in 0..1) if (tanks[i].hp==0 && input.owners[i]>=0) input.lift(input.owners[i])
         tanks.removeAll { it.team == 2 && it.hp <= 0 }
         result = when {
             team && bases[0].hp == 0 -> "基地失守"
