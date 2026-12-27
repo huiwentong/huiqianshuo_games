@@ -12,10 +12,10 @@ internal data class Puzzle(
 
     fun nextBook(total: Int) = (book + 1) % total
 
-    fun drop(tile: Int, target: Int, onSolved: () -> Unit = {}): Puzzle {
+    fun drop(tile: Int, target: Int, onPlaced: (Puzzle) -> Unit = {}): Puzzle {
         if (tile !in order.indices || tile != target || locked(tile)) return this
         val result = copy(placed = placed or (1 shl tile))
-        if (result.finished) onSolved()
+        onPlaced(result)
         return result
     }
 

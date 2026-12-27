@@ -4,10 +4,29 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class PuzzleTest {
+    @Test fun eachCorrectPlacementTriggersOneCueIncludingTheFinalTile() {
+        for (side in 2..3) {
+            var game = Puzzle.new(0, side)
+            val cues = mutableListOf<Puzzle>()
+            val placed: (Puzzle) -> Unit = { cues.add(it) }
+            game.order.forEachIndexed { index, tile ->
+                game.drop(tile, -1, placed)
+                game.drop(tile, (tile + 1) % game.order.size, placed)
+                assertEquals(index, cues.size)
+                game = game.drop(tile, tile, placed)
+                assertEquals(game, cues.last())
+                game.drop(tile, tile, placed)
+                assertEquals(index + 1, cues.size)
+            }
+            assertEquals((1..side * side).toList(), cues.map { it.count })
+            assertEquals(1, cues.count { it.finished })
+        }
+    }
+
     @Test fun celebrateOnlyOnTheFinalCorrectMoveEvenAfterRestoringProgress() {
         for (side in 2..3) {
             var wins = 0
-            val win = { wins += 1 }
+            val win: (Puzzle) -> Unit = { if (it.finished) wins += 1 }
             var game = Puzzle.new(0, side)
             for (id in game.order.dropLast(1)) game = game.drop(id, id, win)
             val last = game.order.last()

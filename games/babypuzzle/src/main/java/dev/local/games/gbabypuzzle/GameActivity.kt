@@ -4,6 +4,8 @@ import android.media.AudioAttributes
 import android.media.MediaPlayer
 import android.media.SoundPool
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.*
@@ -35,21 +37,25 @@ class GameActivity : ComponentActivity() {
             .setUsage(AudioAttributes.USAGE_GAME)
             .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build())
         .build()
+    private var placedSound = 0
     private var winSound = 0
-    private var winStream = 0
+    private var effectStream = 0
+    private val handler = Handler(Looper.getMainLooper())
+    private val playWin = Runnable {
+        if (active && settings.sound) {
+            effectStream = effects.play(winSound, .80f, .80f, 1, 0, 1f)
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        placedSound = effects.load(this, R.raw.babypuzzle_placed, 1)
         winSound = effects.load(this, R.raw.babypuzzle_win, 1)
         val books = assets.books()
         val prefs = getSharedPreferences("babypuzzle", MODE_PRIVATE)
         var game by mutableStateOf(Puzzle.restore(prefs.getString("round_v1", null), books.size))
         setContent {
-            Game(books, game, music, active, playWin = {
-                if (active && settings.sound) {
-                    winStream = effects.play(winSound, .80f, .80f, 1, 0, 1f)
-                }
-            }, toggle = {
+            Game(books, game, music, active, playPlacement = ::playPlacement, toggle = {
                 music = !music
                 settings.music = music
                 syncMusic()
@@ -58,6 +64,13 @@ class GameActivity : ComponentActivity() {
                 prefs.edit { putString("round_v1", it.save()) }
             }
         }
+    }
+
+    private fun playPlacement(finished: Boolean) {
+        if (!active || !settings.sound) return
+        effectStream = effects.play(placedSound, .38f, .38f, 1, 0, 1f)
+        // Let the last pop decay before the victory chime takes over the single stream.
+        if (finished) handler.postDelayed(playWin, 210L)
     }
 
     private fun syncMusic() {
@@ -93,8 +106,9 @@ class GameActivity : ComponentActivity() {
 
     override fun onPause() {
         active = false
-        if (winStream != 0) effects.stop(winStream)
-        winStream = 0
+        handler.removeCallbacks(playWin)
+        if (effectStream != 0) effects.stop(effectStream)
+        effectStream = 0
         syncMusic()
         super.onPause()
     }
@@ -133,7 +147,7 @@ private fun Strip(content: @Composable RowScope.() -> Unit) {
 
 @Composable
 private fun Game(books: List<Book>, game: Puzzle, music: Boolean, active: Boolean,
-                 playWin: () -> Unit, toggle: () -> Unit, exit: () -> Unit, save: (Puzzle) -> Unit) {
+                 playPlacement: (Boolean) -> Unit, toggle: () -> Unit, exit: () -> Unit, save: (Puzzle) -> Unit) {
     var gallery by remember { mutableStateOf(false) }
     var credits by remember { mutableStateOf(false) }
     var round by remember { mutableIntStateOf(0) }
@@ -177,9 +191,10 @@ private fun Game(books: List<Book>, game: Puzzle, music: Boolean, active: Boolea
                 if (image == null) {
                     Box(Modifier.fillMaxWidth().aspectRatio(1.4f), Alignment.Center) { Label("正在翻页…") }
                 } else key(round) {
-                    Board(game, image, hint, { hint = false }, save, onSolved = {
-                        celebrating = true
-                        playWin()
+                    Board(game, image, hint, { hint = false }, onPlaced = { placed ->
+                        save(placed)
+                        playPlacement(placed.finished)
+                        if (placed.finished) celebrating = true
                     }) { message = it }
                 }
             }

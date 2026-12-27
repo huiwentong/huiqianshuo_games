@@ -9,7 +9,8 @@ Android 入口为 `dev.local.games.gbabypuzzle.Entry`。保留 [桌面试玩](de
 - 构建时从 `desktop/art`、`desktop/books.js` 和 `desktop/meadow.mp3` 生成 `assets/babypuzzle`。仅打包 JPEG、署名目录和 MP3，离线运行。安卓端按目录中的 x 值裁切跨页插画，按需解码。
 - 插画来自 [Book Dash](https://bookdash.org/)，使用 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)。每幅画的原书名、作者、插画师、原书和原图链接在「绘本来源与署名」中可查看和复制。
 - 原创配乐《草地上的小脚步》循环播放，音量系数 0.32，切图不中断。音乐开关使用公共 AudioSettings.music，暂停时停播，恢复时重新读取开关，销毁时释放播放器。
-- 最后一块归位时播放原创通关铃声（`res/raw/babypuzzle_win.mp3`），两侧撒花并弹出下一幅预览。铃声跟随公共 AudioSettings.sound，独立于音乐。暂停时停止音效并暂停动画，回来不会重播铃声。
+- 每块首次正确归位时响一声轻快的“啵”（`res/raw/babypuzzle_placed.mp3`）。拖动和点选共用这一反馈，放错、重复放置及恢复存档时不响。
+- 最后一块归位时两侧撒花并弹出下一幅预览，归位音响起约 210 毫秒后接通关铃声（`res/raw/babypuzzle_win.mp3`）。两种音效跟随公共 AudioSettings.sound，独立于音乐。暂停时停止音效、取消待播放的铃声并暂停动画，回来不会重播。
 - 选「再看看」或按返回键保留完成画面。确认后保持难度进入下一幅，第 20 幅会询问是否回到第一关。载入已完成的存档不会重复庆祝。
 
 ## 存档
