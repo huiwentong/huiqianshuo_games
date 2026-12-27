@@ -32,8 +32,6 @@ class GameActivity : ComponentActivity() {
     }
 }
 
-internal enum class Page { BASE, PLAY, PAUSE, WIN, LOSS, GUIDE, RECORDS }
-
 internal class Cockpit(private val host: GameActivity, private val recordsOnly: Boolean) : View(host) {
     private val prefs = host.getSharedPreferences("skyfighter", Context.MODE_PRIVATE)
     private val pilot = Pilot(prefs.getInt("coins",0),prefs.getInt("armor",0),prefs.getInt("power",0),
@@ -42,8 +40,9 @@ internal class Cockpit(private val host: GameActivity, private val recordsOnly: 
     private val mixer = BattleAudio(host,audio)
     private val radar = Radar()
     private val gesture = Gesture()
-    private var page = if (recordsOnly) Page.RECORDS else Page.BASE
-    private var flight: Flight? = null
+    private val run = Campaign(pilot,prefs.getString("flight", null),recordsOnly)
+    private val page get() = run.page
+    private val flight get() = run.flight
     private var scale = 1f
     private var field = 640f
     private var offset = 0f
@@ -70,7 +69,8 @@ internal class Cockpit(private val host: GameActivity, private val recordsOnly: 
     }
 
     private fun store() {
-        prefs.edit().putInt("coins",pilot.balance).putInt("armor",pilot.armor)
+        if (recordsOnly) return
+        prefs.edit().putString("flight",run.checkpoint()).putInt("coins",pilot.balance).putInt("armor",pilot.armor)
             .putInt("power",pilot.power).putInt("score",pilot.record).putInt("stage",pilot.stage)
             .putInt("engine",pilot.engine).apply()
     }
@@ -80,13 +80,12 @@ internal class Cockpit(private val host: GameActivity, private val recordsOnly: 
 
     private fun show(next: Page) {
         val resume = page == Page.PAUSE
-        page = next
+        run.navigate(next)
         last = 0
         elapsed = 0
         lastTap = -1000
         pointer = -1
         button = null
-        flight?.release()
         gesture.reset()
         if (next == Page.PLAY) {
             val f = checkNotNull(flight)
@@ -97,7 +96,6 @@ internal class Cockpit(private val host: GameActivity, private val recordsOnly: 
             if (next == Page.WIN) mixer.play(Cue.WIN)
             if (next == Page.LOSS) mixer.play(Cue.LOSS)
         }
-        if (next == Page.BASE) flight = null
         store()
         invalidate()
     }
@@ -110,7 +108,8 @@ internal class Cockpit(private val host: GameActivity, private val recordsOnly: 
         when (page) {
             Page.PLAY -> pauseFlight()
             Page.PAUSE -> show(Page.PLAY)
-            Page.BASE -> host.finish()
+            Page.RESTART -> show(run.cancelRestart())
+            Page.BASE, Page.READY -> host.finish()
             Page.RECORDS -> if (recordsOnly) host.finish() else show(Page.BASE)
             else -> show(Page.BASE)
         }
@@ -118,9 +117,10 @@ internal class Cockpit(private val host: GameActivity, private val recordsOnly: 
 
     private fun act(id: String) {
         when (id) {
-            "出击", "重新出击", "下一关" -> {
-                val prev = flight?.takeIf { id == "下一关" }
-                flight = Flight(pilot,field,(prev?.level ?: 0)+1,prev?.score ?: 0,pixelScale=scale)
+            "从头开始" -> show(Page.RESTART)
+            "取消" -> show(run.cancelRestart())
+            "出击", "重试本关", "下一关", "确认重开" -> {
+                run.launch(id == "确认重开",field,scale)
                 show(Page.PLAY)
             }
             "暂停" -> pauseFlight()
@@ -131,7 +131,7 @@ internal class Cockpit(private val host: GameActivity, private val recordsOnly: 
             "返回大厅" -> host.finish()
             "音效" -> { audio.sound = !audio.sound; if (!audio.sound) silence() }
             "音乐" -> audio.music = !audio.music
-            else -> Upgrade.entries.find { it.label == id }?.let { pilot.buy(it); store() }
+            else -> Upgrade.entries.find { it.label == id }?.let { run.buy(it); store() }
         }
         invalidate()
     }
@@ -141,13 +141,16 @@ internal class Cockpit(private val host: GameActivity, private val recordsOnly: 
         if (last != 0L) elapsed += (now-last).coerceIn(0L,250_000_000L)
         last = now
         val oldScore = f.score
+        val second = f.tick / 60
         while (elapsed >= 16_666_667L && !f.done) {
             f.step()
             elapsed -= 16_666_667L
         }
-        if (f.score != oldScore) store()
         if (f.done) show(if (f.won) Page.WIN else Page.LOSS)
-        else postInvalidateOnAnimation()
+        else {
+            if (f.score != oldScore || f.tick / 60 != second) store()
+            postInvalidateOnAnimation()
+        }
     }
 
     override fun onDraw(canvas: android.graphics.Canvas) {
@@ -155,6 +158,7 @@ internal class Cockpit(private val host: GameActivity, private val recordsOnly: 
         val usable = (height-topInset-bottomInset).coerceAtLeast(1)
         field = flight?.height ?: (usable*360f/width).coerceIn(560f,900f)
         scale = min(width/360f, usable/field)
+        flight?.pixelScale = scale
         offset = (width - 360*scale)/2
         if (page == Page.PLAY) advance(checkNotNull(flight))
         canvas.drawColor(0xff080e24.toInt())
