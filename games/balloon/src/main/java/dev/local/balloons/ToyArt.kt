@@ -62,7 +62,14 @@ internal class ToyArt(private val atlas: Bitmap) {
 
     fun star(c:Canvas,x:Float,y:Float,r:Float,scale:Float,earned:Boolean=true) =
         draw(c,Toy.STAR,x,y,r,r*scale,if (earned) null else inactive)
-    fun bomb(c:Canvas,x:Float,y:Float,r:Float,scale:Float) = draw(c,Toy.BOMB,x,y,r,r*scale)
+    fun bomb(c:Canvas,x:Float,y:Float,r:Float,scale:Float,time:Float) {
+        draw(c,Toy.BOMB,x,y,r,r*scale)
+        c.save()
+        c.translate(x,y)
+        c.scale(r,r)
+        c.fuse(time)
+        c.restore()
+    }
     fun watch(c:Canvas,x:Float,y:Float,r:Float,scale:Float) = draw(c,Toy.WATCH,x,y,r,r*scale)
 
     fun particle(c:Canvas,kind:Kind,r:Float,scale:Float) {
@@ -102,16 +109,61 @@ internal class ToyArt(private val atlas: Bitmap) {
             drawPath(thread,paint)
         }
         draw(this,toy,0f,0f,1f,b.r*scale)
-        if (b.kind==Kind.STAR) {
+        if (toy==Toy.BOMB) {
+            fuse(time+b.phase)
+        } else if (b.kind==Kind.STAR) {
             paint.color=0xfffff6ce.toInt()
             drawCircle(0f,-.035f,.68f,paint)
             paint.color=0xffd76226.toInt()
             drawCircle(0f,-.035f,.615f,paint)
             draw(this,Toy.STAR,0f,-.05f,.54f,b.r*scale*.54f)
-        } else if (b.kind!=Kind.BOMB && (b.smile || b.kind!=Kind.BASIC)) {
+        } else if (b.smile || b.kind!=Kind.BASIC) {
             if (toy==Toy.HEART) translate(0f,-.08f)
             face(time,b.phase)
         }
+        restore()
+    }
+
+    private val flame = Path()
+    private val firelight = RadialGradient(0f,-.18f,.85f,
+        intArrayOf(0xffffed7c.toInt(),0xbaff8618.toInt(),0x00ff5923),null,Shader.TileMode.CLAMP)
+    private val heat = LinearGradient(0f,.08f,0f,-.85f,
+        intArrayOf(0xffffdb25.toInt(),0xffff8000.toInt(),0xffef3223.toInt()),null,Shader.TileMode.CLAMP)
+
+    // Coordinates relative to the bomb's radius. The fuse rotates with the shell.
+    private fun Canvas.fuse(time:Float) {
+        save()
+        translate(.625f,-1.25f)
+        val lean = .13f*sin(13*time)+.08f*sin(22*time)
+        val height = .78f+.11f*sin(18*time)+.055f*sin(31*time)
+        paint.shader = firelight
+        drawCircle(0f,-.18f,.85f,paint)
+        paint.shader = null
+        repeat(8) { i ->
+            val f = (time*(1.42f+i*.075f)+i*.37f)%1f
+            val x = (if(i%2==0) -1 else 1)*(.15f+f*(.24f+.12f*(i%3)))+lean*f
+            val y = -.12f-f*(.62f+i%3*.24f)
+            paint.color = Color.argb((255*(1-f)).toInt(),255,if(i%2==0) 97 else 194,15)
+            drawCircle(x,y,.052f*(1-f)+.014f,paint)
+        }
+        flame.rewind()
+        flame.moveTo(0f,.13f)
+        flame.cubicTo(-.37f,.11f,-.38f,-.25f,-.23f,-.48f)
+        flame.quadTo(-.23f,-.3f,-.13f,-.28f)
+        flame.cubicTo(-.19f,-.52f,lean+.1f,-.61f,lean,-height)
+        flame.quadTo(.3f,-.57f,.2f,-.28f)
+        flame.quadTo(.32f,-.33f,.32f,-.43f)
+        flame.cubicTo(.45f,-.12f,.27f,.16f,0f,.13f)
+        paint.color = Color.WHITE
+        paint.shader = heat
+        drawPath(flame,paint)
+        paint.shader = null
+        scale(.68f,.7f)
+        paint.color = 0xffffeb36.toInt()
+        drawPath(flame,paint)
+        scale(.58f,.61f)
+        paint.color = 0xfffffff0.toInt()
+        drawPath(flame,paint)
         restore()
     }
 

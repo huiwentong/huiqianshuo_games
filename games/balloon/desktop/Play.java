@@ -43,8 +43,8 @@ class Play {
  int[] spoken={0};
  var bg=clip("music");var pop=clip("pop");var win=clip("win");
  var cues=new EnumMap<Kind,javax.sound.sampled.Clip>(Kind.class);
- for(var card:RoundKt.getCards()){
-     Kind kind=card.getKind();
+ for(var kind:Kind.values()){
+     if(kind.getSide()==Side.NORMAL)continue;
      String name=kind==Kind.BIRD?"star":kind.name().toLowerCase(Locale.ROOT);
      cues.put(kind,clip(new File("games/balloon/src/main/res/raw/balloon_hit_"+name+".wav")));
  }

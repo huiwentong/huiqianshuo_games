@@ -35,7 +35,7 @@ class BalloonActivity : ComponentActivity() {
     private val tracks = intArrayOf(R.raw.balloon_story0,R.raw.balloon_story1,R.raw.balloon_story2,R.raw.balloon_story3,R.raw.balloon_story4,R.raw.balloon_story5)
     private var pop = 0
     private var win = 0
-    private lateinit var birdSounds: Map<Kind,Int>
+    private lateinit var hitSounds: Map<Kind,Int>
     private var active by mutableStateOf(false)
     private var frame by mutableLongStateOf(0)
     private var resumed = false
@@ -68,7 +68,8 @@ class BalloonActivity : ComponentActivity() {
         scene.sound = audio.sound
         pop = pool.load(this,R.raw.balloon_pop,1)
         win = pool.load(this,R.raw.balloon_win,1)
-        birdSounds = mapOf(
+        hitSounds = mapOf(
+            Kind.BOMB to R.raw.balloon_hit_bomb,
             Kind.BIRD to R.raw.balloon_hit_star,
             Kind.CLOCK to R.raw.balloon_hit_clock,
             Kind.BAD to R.raw.balloon_hit_bad,
@@ -123,9 +124,9 @@ class BalloonActivity : ComponentActivity() {
                     }
                     scene.hit?.let { kind ->
                         syncAudio()
-                        val cue = birdSounds[kind]
-                        if (cue != null) play(cue, priority = 2)
-                        else play(pop, if (kind == Kind.BOMB) .56f else .92f + Math.random().toFloat() * .22f)
+                        val cue = hitSounds[kind]
+                        if (cue != null) play(cue, priority = if (kind.side==Side.DANGER) 3 else 2)
+                        else play(pop,.92f + Math.random().toFloat() * .22f)
                     }
                     frame++
                 }

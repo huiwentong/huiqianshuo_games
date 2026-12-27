@@ -4,7 +4,12 @@ import kotlin.math.*
 import kotlin.random.Random
 
 enum class Screen { LOBBY, HOME, PLAY, PAUSE, WON, LOST, RECORDS, GUIDE }
-enum class Kind(val stars: Int) { BASIC(1), HEART(2), STAR(3), RAINBOW(1), BOMB(0), BIRD(10), CLOCK(0), BAD(0), LUCK(0), BURST(0), FLASH(0) }
+enum class Side { NORMAL, FRIEND, DANGER }
+enum class Kind(val stars: Int, val side: Side = Side.NORMAL) {
+    BASIC(1), HEART(2), STAR(3), RAINBOW(1), BOMB(0,Side.DANGER),
+    BIRD(10,Side.FRIEND), CLOCK(0,Side.FRIEND), BAD(0,Side.DANGER),
+    LUCK(0,Side.FRIEND), BURST(0,Side.DANGER), FLASH(0,Side.FRIEND)
+}
 
 data class Card(val kind:Kind,val title:String,val unlock:Long,val story:String,val rule:String)
 val cards = listOf(
@@ -19,9 +24,24 @@ val cards = listOf(
 class Balloon(val lane: Int, val base: Float, var y: Float, val r: Float,
               val speed: Float, val phase: Float, val color: Int, val kind: Kind, val smile: Boolean) {
     var x = base
+    val markRadius get() = (r*.39f).coerceIn(11f,16f)
+    fun markX(width:Float) = min(width-1.5f*markRadius,x+.74f*r)
+    val markY get() = y+.58f*r
     fun distance(px: Float, py: Float) = hypot(x - px, (y - py) / 1.15f)
 }
-class Burst(val b: Balloon, var age: Float = 0f, val reward:Boolean=true,val message:String="")
+class Burst(val b: Balloon, val message: String = "", val lostStars: Long = 0L,
+            val collateral: Boolean = false) {
+    var age = 0f
+    // An object swept away by the red bird never triggers its own hit effect.
+    val penalty = !collateral && b.kind.side == Side.DANGER
+    val duration = when {
+        collateral -> .42f
+        !penalty -> .85f
+        b.kind == Kind.BOMB -> 1.24f
+        else -> 1.06f
+    }
+    val progress get() = (age / duration).coerceIn(0f,1f)
+}
 
 data class Result(val level: Long, val won: Boolean, val score: Long, val goal: Long,
                   val seconds: Int, val birds: Int, val bombs: Int, val date: Long)
@@ -226,34 +246,38 @@ class Round(private val random: Random = Random.Default) {
         if (screen != Screen.PLAY && screen != Screen.HOME || finish > 0) return null
         if (bonus>0) return if (popTreat(x,y)) Kind.BASIC else null
         bird?.let {
-            if (hypot(it.x-x,it.y-y) <= it.r * (if(it.kind==Kind.BAD || it.kind==Kind.BURST) 1f else 1.2f)) {
+            val friendly = it.kind.side==Side.FRIEND
+            val inBody = hypot(it.x-x,it.y-y) <= it.r * (if (friendly) 1.2f else 1f)
+            // Only the green plus extends the tap area. Keep the warning rim safe.
+            if (inBody || friendly && hypot(it.markX(width)-x,it.markY-y)<=it.markRadius*1.15f) {
                 catchBird(it)
                 return it.kind
             }
         }
         val hit = balls.filter { it.distance(x,y) <= it.r * (if (it.kind == Kind.BOMB) .97f else 1.19f) }
                 .minByOrNull { it.distance(x,y) } ?: return null
-        val targets = mutableListOf(hit)
         lastPopX = hit.x
         lastPopY = hit.y
-        when (hit.kind) {
-            Kind.BOMB -> {
-                bombs++
-                score = 0
-                bursts.clear()
-            }
-            Kind.RAINBOW -> targets += balls.filter {
-                it !== hit && it.kind != Kind.BOMB && it.distance(hit.x,hit.y) < spacing*2
-            }.sortedBy { it.distance(hit.x,hit.y) }.take(3)
-            else -> Unit
+        delay = if (screen == Screen.HOME) .8f else min(delay,.2f)
+        if (hit.kind == Kind.BOMB) {
+            bombs++
+            balls.remove(hit)
+            bursts.clear()
+            val message = if (score>0) "星星清零  −$score" else "小心炸弹！"
+            bursts += Burst(hit,message,lostStars=score)
+            score = 0
+            return Kind.BOMB
         }
+        val targets = mutableListOf(hit)
+        if (hit.kind == Kind.RAINBOW) targets += balls.filter {
+            it !== hit && it.kind != Kind.BOMB && it.distance(hit.x,hit.y) < spacing*2
+        }.sortedBy { it.distance(hit.x,hit.y) }.take(3)
         for (b in targets) {
             balls.remove(b)
             bursts += Burst(b)
             if (screen == Screen.PLAY) score = min(goal,score+b.kind.stars)
         }
         if (score == goal) complete(true)
-        delay = if (screen == Screen.HOME) .8f else min(delay,.2f)
         return hit.kind
     }
 
@@ -261,6 +285,7 @@ class Round(private val random: Random = Random.Default) {
         bird = null
         badWindup = 0f
         birdClock = 4f + random.nextFloat()*2
+        val previousScore = score
         val message = when (b.kind) {
             Kind.BAD -> {
                 val lost = min(5L, score)
@@ -270,10 +295,10 @@ class Round(private val random: Random = Random.Default) {
             Kind.CLOCK -> { extra += 3; "时间 +3 秒" }
             Kind.BURST -> {
                 val visible = balls.filter { it.y+it.r >= 0 && it.y-it.r <= height }
-                visible.forEach { bursts += Burst(it, reward=false) }
+                visible.forEach { bursts += Burst(it,collateral=true) }
                 balls.removeAll(visible.toSet())
                 delay = 0f
-                "气球爆开！不加星"
+                "气球震破  不加星"
             }
             Kind.LUCK -> {
                 birds++
@@ -300,7 +325,7 @@ class Round(private val random: Random = Random.Default) {
             }
             else -> error("Unexpected bird ${b.kind}")
         }
-        bursts += Burst(b,reward=false,message=message)
+        bursts += Burst(b,message,lostStars=max(0L,previousScore-score))
     }
 
     private fun scatter() {
@@ -467,7 +492,7 @@ class Round(private val random: Random = Random.Default) {
         var dt=delta
         time += dt
         if (screen != Screen.PLAY && screen != Screen.HOME) return
-        bursts.removeAll { it.age += dt; it.age > .85f }
+        bursts.removeAll { it.age += dt; it.age >= it.duration }
         if (finish > 0) {
             finish -= dt
             if (finish <= 0) { screen = Screen.WON; time = 0f }

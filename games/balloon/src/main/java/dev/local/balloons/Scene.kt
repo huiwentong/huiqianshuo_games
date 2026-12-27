@@ -12,6 +12,9 @@ private val rainbow = intArrayOf(colors[0],colors[1],colors[3],colors[2],colors[
 class Scene(private val game: Round, private val meadow: Bitmap, atlas: Bitmap, toys: Bitmap) {
     private val toys = ToyArt(toys)
     private val birds = BirdArt(atlas)
+    private val impact = ImpactArt()
+    private val warningGlow = RadialGradient(0f,0f,1f,
+        intArrayOf(0xbafff7ce.toInt(),0xbaffd5b8.toInt(),0x00ffefe5),floatArrayOf(0f,.56f,1f),Shader.TileMode.CLAMP)
     var music = true
     var sound = true
     var hit: Kind? = null
@@ -156,8 +159,6 @@ class Scene(private val game: Round, private val meadow: Bitmap, atlas: Bitmap, 
     private fun Canvas.badge(x: Float,y: Float,r: Float,earned: Boolean = true) =
         toys.star(this,x,y,r,scale,earned)
 
-    private val charcoal = 0xff283451.toInt()
-
     private fun Canvas.bird(x: Float, y: Float, r: Float, kind: Kind) {
         birds.draw(this, kind, x, y, r, t, r * scale)
     }
@@ -187,10 +188,11 @@ class Scene(private val game: Round, private val meadow: Bitmap, atlas: Bitmap, 
         translate(b.x,b.y)
         val size = b.r*(if (b.kind==Kind.FLASH) 1.95f else 1.55f)
         scale(size,size)
-        fill(WHITE).shader = gleam
+        fill(WHITE).shader = if (b.kind.side==Side.DANGER) warningGlow else gleam
         drawCircle(0f,0f,1f,paint)
         restore()
         bird(b.x,b.y,b.r,b.kind)
+        impact.mark(this,b.kind.side,b.markX(w),b.markY,b.markRadius)
     }
 
     var selected = 0
@@ -203,18 +205,22 @@ class Scene(private val game: Round, private val meadow: Bitmap, atlas: Bitmap, 
         drawColor(0x66134272)
         card(cx,cy,187f,287f)
         label("小鸟故事屋",cx,cy-254,26f,ink)
-        for (side in -1..1 step 2) badge(cx+side*93,cy-256,13f)
+        impact.mark(this,Side.FRIEND,cx-154,cy-254,11f)
+        label("点它",cx-123,cy-254,15f,0xff007351.toInt())
+        impact.mark(this,Side.DANGER,cx+107,cy-254,11f)
+        label("躲开",cx+139,cy-254,15f,0xffac1b2a.toInt())
         for ((i,c) in cards.withIndex()) {
             val x=guideX(i)
             val y=guideY(i)
             val active = selected == i
-            val shade = if (active) 0xffffb434.toInt() else blend(guideTints[i],ink,.12f)
+            val outline = if (c.kind.side==Side.DANGER) 0xffea4650.toInt() else 0xff0ba67c.toInt()
+            val shade = if (active) outline else blend(guideTints[i],ink,.12f)
             drawRoundRect(x-55,y-47,x+55,y+49,16f,16f,fill(shade))
             drawRoundRect(x-54,y-47,x+54,y+46,16f,16f,fill(guideTints[i]))
             if (active) {
                 drawRoundRect(x-54,y-47,x+54,y+46,16f,16f,fill(shade,3f))
-                badge(x+39,y-32,10f)
             }
+            impact.mark(this,c.kind.side,x-39,y-31,10f)
             drawOval(x-18,y+4,x+18,y+10,fill(0x1b633447))
             bird(x,y-17,23f,c.kind)
             label(c.title,x,y+19,14f,ink)
@@ -236,8 +242,10 @@ class Scene(private val game: Round, private val meadow: Bitmap, atlas: Bitmap, 
             }
         }
         paragraph(c.story,cy+44,ink)
-        drawRoundRect(cx-169,cy+113,cx+169,cy+202,16f,16f,fill(0xffffefcd.toInt()))
-        paragraph(c.rule,cy+136,0xff8e4817.toInt())
+        val avoid = c.kind.side==Side.DANGER
+        drawRoundRect(cx-169,cy+113,cx+169,cy+202,16f,16f,
+            fill(if (avoid) 0xffffe2d8.toInt() else 0xffdef6e7.toInt()))
+        paragraph(c.rule,cy+136,if (avoid) 0xff9b2434.toInt() else 0xff09644e.toInt())
         for(i in -1..1 step 2) {
             val x=cx+i*84
             pill(x,cy+241,75f,if(i<0) "返回" else "再听一次",i>0)
@@ -405,7 +413,9 @@ class Scene(private val game: Round, private val meadow: Bitmap, atlas: Bitmap, 
 
     private fun Canvas.balloon(b: Balloon) = toys.balloon(this,b,t,scale,bonus=false)
 
-    private fun Canvas.birdHit(b: Balloon, message: String, p: Float) {
+    private fun Canvas.birdHit(effect: Burst) {
+        val b = effect.b
+        val p = effect.progress
         val color = when (b.kind) {
             Kind.BIRD -> colors[1]
             Kind.CLOCK -> 0xff00bcbc.toInt()
@@ -416,7 +426,7 @@ class Scene(private val game: Round, private val meadow: Bitmap, atlas: Bitmap, 
         }
         val ease = 1f - (1f-p)*(1f-p)
         val fade = (1f-p*p).coerceIn(0f,1f)
-        val radius = b.r * (.55f + 2.25f * ease)
+        val radius = min(b.r,48f) * (.55f + 2.25f * ease)
         val tint = Color.argb((220*fade).toInt(),Color.red(color),Color.green(color),Color.blue(color))
         save()
         translate(b.x,b.y)
@@ -436,7 +446,7 @@ class Scene(private val game: Round, private val meadow: Bitmap, atlas: Bitmap, 
             }
             else -> {
                 val count = when(b.kind) {
-                    Kind.BAD -> 5
+                    Kind.BAD -> effect.lostStars.toInt()
                     Kind.BIRD -> 10
                     Kind.LUCK -> 8
                     else -> 6
@@ -466,29 +476,40 @@ class Scene(private val game: Round, private val meadow: Bitmap, atlas: Bitmap, 
             }
         }
         restore()
-        // Keep the text clear of the score bar and the time-stop targets.
-        val half = 20f + 9f * message.length
-        val x = b.x.coerceIn(half+4,w-half-4)
-        val y = if (b.kind == Kind.LUCK) h-72f else (b.y-47-42*ease).coerceAtLeast(104f)
+    }
+
+    private fun Canvas.hitNotice(effect: Burst) {
+        val b = effect.b
+        val p = effect.progress
+        val danger = effect.penalty
+        val font = if (danger) 20f else 18f
+        paint.textSize = font
+        paint.isFakeBoldText = true
+        val half = min(w/2-6f,paint.measureText(effect.message)*.5f+36f)
+        val x = b.x.coerceIn(half+6f,w-half-6f)
+        val y = if (b.kind==Kind.LUCK) h-72f else
+            (b.y-53f-38f*(2-p)*p).coerceIn(110f,h-35f)
         save()
         translate(x,y)
-        val size = min(1f, 6f*(1f-p)) * (1f-.22f*(1f-6f*p).coerceAtLeast(0f))
+        val size = min(1f,7f*(1f-p)) * (1f-.18f*(1f-7f*p).coerceAtLeast(0f))
         scale(size,size)
-        drawRoundRect(-half,-17f,half,25f,21f,21f,fill(0x33163b65))
-        drawRoundRect(-half,-21f,half,21f,21f,21f,fill(WHITE))
-        drawRoundRect(-half+2,-19f,half-2,19f,19f,19f,fill(blend(color,WHITE,.83f)))
-        drawRoundRect(-half+2,-19f,half-2,19f,19f,19f,fill(color,2f))
-        label(message,0f,0f,18f,charcoal)
+        val edge = if (danger) 0xffa7102a.toInt() else 0xff0a926a.toInt()
+        drawRoundRect(-half,-19f,half,27f,23f,23f,fill(0x44163b65))
+        drawRoundRect(-half,-23f,half,23f,23f,23f,fill(WHITE))
+        drawRoundRect(-half+2,-21f,half-2,21f,21f,21f,
+            fill(if (danger) 0xffc32231.toInt() else 0xffe1fff1.toInt()))
+        drawRoundRect(-half+3,-20f,half-3,20f,20f,20f,fill(edge,2f))
+        impact.mark(this,b.kind.side,-half+24,0f,11f)
+        label(effect.message,15f,0f,font,if (danger) WHITE else 0xff064d3e.toInt())
         restore()
     }
 
     private fun Canvas.burst(effect: Burst) {
         val b = effect.b
-        val p = effect.age/.85f
-        if (effect.message.isNotEmpty()) {
-            birdHit(b,effect.message,p)
-            return
-        }
+        val p = effect.progress
+        if (effect.collateral) return impact.dissipate(this,b,p)
+        if (b.kind==Kind.BOMB) return impact.explosion(this,b,p)
+        if (b.kind.side!=Side.NORMAL) return birdHit(effect)
         val a = min(1f,p*1.52f)
         if (a<1) {
             val alpha = ((1-a)*255).toInt()
@@ -508,13 +529,7 @@ class Scene(private val game: Round, private val meadow: Bitmap, atlas: Bitmap, 
                 restore()
             }
         }
-        if (!effect.reward) return
-        if (b.kind == Kind.BOMB) {
-            val x=b.x.coerceIn(78f,w-78f)
-            val y=(b.y-40*a).coerceAtLeast(110f)
-            drawRoundRect(x-73,y-21,x+73,y+21,18f,18f,fill(charcoal))
-            label("本关星星清零",x,y,18f,WHITE)
-        } else if (game.screen != Screen.HOME) {
+        if (game.screen != Screen.HOME) {
             val f = p*p
             badge(b.x+(39-b.x)*f,b.y+(44-b.y)*f-54*sin(PI*p).toFloat(),22-10*f)
             if (a<1) {
@@ -610,7 +625,7 @@ class Scene(private val game: Round, private val meadow: Bitmap, atlas: Bitmap, 
         bird(cx-102,startY+84,22f,Kind.LUCK)
         label("角色卡片 · 听故事",cx+19,startY+83,20f,ink)
         card(cx,startY+149,140f,21f)
-        toys.bomb(this,cx-111,startY+151,13f,scale)
+        toys.bomb(this,cx-111,startY+151,13f,scale,t)
         val unlock=cards.last { it.unlock<=game.level }
         label("炸弹清零 · ${unlock.title}已解锁",cx+13,startY+149,15f,ink)
         card(cx,43f,55f,20f)
@@ -620,12 +635,25 @@ class Scene(private val game: Round, private val meadow: Bitmap, atlas: Bitmap, 
     }
 
     private fun Canvas.hud() {
+        val loss = game.bursts.lastOrNull { it.lostStars>0 || (it.penalty && it.b.kind==Kind.BOMB) }
+        val fade = if (loss!=null) (1f-loss.progress*1.5f).coerceAtLeast(0f) else 0f
+        save()
+        if (loss!=null) translate(5f*fade*fade*sin(loss.age*45),0f)
         card(100f,43f,86f,25f)
-        val pulse = game.bursts.maxOfOrNull { max(0f,it.age-.62f) } ?: 0f
-        badge(42f,43f,20f+pulse*24)
-        label("${game.score} / ${game.goal}",116f,36f,if(game.goal>=1000) 13f else 19f,ink)
+        if (fade>0) drawRoundRect(14f,18f,186f,68f,25f,25f,fill(Color.argb((240*fade).toInt(),229,28,44),3f))
+        val pulse = game.bursts.maxOfOrNull {
+            if (it.b.kind.stars>0 && !it.collateral) max(0f,it.age-.62f) else 0f
+        } ?: 0f
+        badge(42f,43f,20f+pulse*24,fade<.45f || game.score>0)
+        label("${game.score} / ${game.goal}",116f,36f,if(game.goal>=1000) 13f else 19f,
+            if(fade>0) 0xffba1328.toInt() else ink)
         drawRoundRect(71f,52f,161f,60f,4f,4f,fill(0xffcde6ef.toInt()))
+        if (loss!=null && fade>0) {
+            val old = min(1f,(game.score+loss.lostStars*fade)/game.goal)
+            drawRoundRect(71f,52f,71f+90f*old,60f,4f,4f,fill(0xffe73943.toInt()))
+        }
         if (game.score>0) drawRoundRect(71f,52f,71f+game.score*90f/game.goal,60f,4f,4f,fill(colors[1]))
+        restore()
         val mid = (w+119)/2
         card(mid,43f,(w-265)/2,25f)
         val textX = if (game.remaining<10000 && game.level<10000) {
@@ -701,7 +729,9 @@ class Scene(private val game: Round, private val meadow: Bitmap, atlas: Bitmap, 
         for (b in game.balls) balloon(b)
         game.bird?.let { flyingBird(it) }
         if (game.bonus>0 || game.ripple>0) bubble()
+        game.bursts.lastOrNull { it.penalty }?.let { impact.dangerEdge(this,it,w,h) }
         for (effect in game.bursts) burst(effect)
+        game.bursts.lastOrNull { it.message.isNotEmpty() }?.let { hitNotice(it) }
         if (home) home() else if (game.screen == Screen.PLAY) hud() else panel()
         restore()
     }
