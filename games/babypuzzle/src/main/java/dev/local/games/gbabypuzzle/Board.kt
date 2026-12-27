@@ -33,7 +33,7 @@ private fun Piece(image: ImageBitmap, side: Int, id: Int, modifier: Modifier, al
 
 @Composable
 internal fun Board(game: Puzzle, image: ImageBitmap, hint: Boolean, hideHint: () -> Unit,
-                   onMove: (Puzzle) -> Unit, message: (String) -> Unit) {
+                   onMove: (Puzzle) -> Unit, onSolved: () -> Unit, message: (String) -> Unit) {
     var selected by remember { mutableStateOf<Int?>(null) }
     var drag by remember { mutableStateOf<Offset?>(null) }
     val current by rememberUpdatedState(game)
@@ -45,7 +45,7 @@ internal fun Board(game: Puzzle, image: ImageBitmap, hint: Boolean, hideHint: ()
     }
     fun place(id: Int, target: Int) {
         drag = null
-        val next = current.drop(id, target)
+        val next = current.drop(id, target, onSolved)
         if (next == current) {
             message("再试试别的位置吧！")
         } else {

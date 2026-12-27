@@ -10,9 +10,13 @@ internal data class Puzzle(
     val finished get() = count == order.size
     fun locked(tile: Int) = placed and (1 shl tile) != 0
 
-    fun drop(tile: Int, target: Int): Puzzle {
+    fun nextBook(total: Int) = (book + 1) % total
+
+    fun drop(tile: Int, target: Int, onSolved: () -> Unit = {}): Puzzle {
         if (tile !in order.indices || tile != target || locked(tile)) return this
-        return copy(placed = placed or (1 shl tile))
+        val result = copy(placed = placed or (1 shl tile))
+        if (result.finished) onSolved()
+        return result
     }
 
     fun save() = listOf(book, side, placed, order.joinToString(",")).joinToString("|")
