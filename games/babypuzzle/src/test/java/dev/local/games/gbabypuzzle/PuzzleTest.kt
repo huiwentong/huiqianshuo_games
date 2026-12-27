@@ -4,6 +4,16 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class PuzzleTest {
+    @Test fun everyBookAndDifficultyRestoresTheSameTrayAndProgress() {
+        for (book in 0 until 20) for (side in 2..3) {
+            var puzzle = Puzzle.new(book, side)
+            for (tile in puzzle.order) {
+                puzzle = puzzle.drop(tile, tile)
+                assertEquals(puzzle, Puzzle.restore(puzzle.save(), 20))
+            }
+        }
+    }
+
     @Test fun sampleSizesFitTheBoardAndGalleryBudgets() {
         for (size in listOf(320, 321, 567, 788, 1181, 1280, 1536, 1969, 2363)) {
             for (limit in listOf(320, 1536)) {

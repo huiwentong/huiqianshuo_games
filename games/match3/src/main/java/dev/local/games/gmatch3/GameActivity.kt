@@ -53,7 +53,7 @@ private enum class Step(val ms: Long) { IDLE(1), SWAP(125), RETURN(125), POP(210
 
 private class OrchardView(context: Context, private val leave: () -> Unit) : View(context) {
     private val save = context.getSharedPreferences("match3", Context.MODE_PRIVATE)
-    private var board = Board(save.getInt("level", 1))
+    private var board = Board.load(save.getInt("level", 1), save.getString("board_v1", null))
     private var best = save.getInt("best", 0)
     private val settings = AudioSettings(context)
     private val pool = SoundPool.Builder().setMaxStreams(3).setAudioAttributes(
@@ -102,10 +102,18 @@ private class OrchardView(context: Context, private val leave: () -> Unit) : Vie
     private var downX = 0f
     private var downY = 0f
 
+    private var settling = false
     fun pause() {
         pool.autoPause()
         music?.pause()
+        // Finish an accepted swap before suspending, without playing background effects.
+        if (mode == Mode.PLAY && step != Step.IDLE) {
+            settling = true
+            while (step != Step.IDLE) advance()
+            settling = false
+        }
         if (mode == Mode.PLAY) {
+            save.edit().putString("board_v1", board.checkpoint()).apply()
             pausedAt = SystemClock.uptimeMillis()
             mode = Mode.PAUSE
             invalidate()
@@ -134,7 +142,7 @@ private class OrchardView(context: Context, private val leave: () -> Unit) : Vie
         started = SystemClock.uptimeMillis()
         if (next == Step.POP) {
             message = if (board.combo > 1) "连锁 × ${board.combo}    +${board.gain}" else "+${board.gain} 分"
-            sound(pop, min(1.9f, .93f + .14f*board.combo))
+            if (!settling) sound(pop, min(1.9f, .93f + .14f*board.combo))
         }
     }
 
@@ -158,10 +166,11 @@ private class OrchardView(context: Context, private val leave: () -> Unit) : Vie
                     pausedAt = SystemClock.uptimeMillis()
                     syncMusic()
                 }
-                if (mode == Mode.WON) sound(bell)
-                save.edit().putInt("best",best)
-                    .putInt("level", board.level + if (mode == Mode.WON) 1 else 0).apply()
+                if (mode == Mode.WON && !settling) sound(bell)
                 if (mode == Mode.PLAY && board.ensureMove()) message = "自动重排 · 不扣步数"
+                save.edit().putInt("best",best)
+                    .putString("board_v1", board.checkpoint())
+                    .putInt("level", board.level + if (mode == Mode.WON) 1 else 0).apply()
             }
             Step.IDLE -> Unit
         }

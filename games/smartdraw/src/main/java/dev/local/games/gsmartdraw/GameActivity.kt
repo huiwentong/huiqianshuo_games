@@ -63,12 +63,12 @@ class GameActivity : ComponentActivity() {
             paper.finishGesture()
             when {
                 chooser != null -> closeOptions()
-                !paper.dirty -> finish()
+                paper.flushDraft() -> finish()
                 else -> AlertDialog.Builder(this@GameActivity)
-                    .setTitle("画作还没保存")
-                    .setMessage("返回大厅会丢失未保存的画作。")
+                    .setTitle("草稿保存失败")
+                    .setMessage("请检查剩余空间，或先把画作保存到相册。")
                     .setNegativeButton("继续画", null)
-                    .setPositiveButton("离开") { _, _ -> finish() }.show()
+                    .setPositiveButton("仍然离开") { _, _ -> finish() }.show()
             }
         }
         root.addOnLayoutChangeListener { _, l, t, r, b, oldL, oldT, oldR, oldB ->
@@ -121,7 +121,7 @@ class GameActivity : ComponentActivity() {
         item("撤销","↶") { if (!paper.undo()) notifyUser("还没有可以撤销的动作") }
         item("新画纸","📄") {
             AlertDialog.Builder(this).setTitle("换一张新画纸？")
-                .setMessage("当前画面会清空，想保留请先保存到相册。")
+                .setMessage("新画纸会替换当前草稿，想保留请先保存到相册。")
                 .setNegativeButton("继续画", null)
                 .setPositiveButton("换新纸") { _, _ -> paper.clearPage() }.show()
         }
@@ -305,7 +305,6 @@ class GameActivity : ComponentActivity() {
             return
         }
         val bitmap = paper.snapshot()
-        val generation = paper.generation
         val app = applicationContext
         saving = true
         val saveButton = rail.getChildAt(rail.childCount-1)
@@ -328,7 +327,6 @@ class GameActivity : ComponentActivity() {
                     check.animate().translationY(-dp(46).toFloat()).alpha(0f).setStartDelay(380)
                         .setDuration(460).withEndAction { root.removeView(check) }.start()
                 }
-                if (ok) paper.saved(generation)
                 if (!ok && !isDestroyed) notifyUser("保存失败，请检查存储空间")
             }
         }.start()
@@ -362,7 +360,7 @@ class GameActivity : ComponentActivity() {
         fadeIn?.cancel()
         fadeIn = null
         music?.pause()
-        paper.finishGesture()
+        if (!paper.flushDraft()) notifyUser("草稿保存失败，请检查存储空间")
         super.onPause()
     }
 
@@ -374,6 +372,7 @@ class GameActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        paper.closeDraft()
         releaseMusic()
         super.onDestroy()
     }

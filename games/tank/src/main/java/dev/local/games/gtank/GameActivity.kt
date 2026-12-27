@@ -58,6 +58,7 @@ private class Battlefield(private val host: GameActivity) : View(host) {
     private val ink = 0xff533620.toInt()
     private val grass = 0xff78b655.toInt()
     private val controls = Controls()
+    private var saved = loadBattle(prefs.getString("battle_v1", null), fields, unlocked)
     private var mode = Mode.TEAM
     private var page = Page.MODES
     private lateinit var battle: Arena
@@ -114,6 +115,7 @@ private class Battlefield(private val host: GameActivity) : View(host) {
     }
 
     private fun show(next: Page) {
+        if (next == Page.PAUSE || next == Page.END) storeBattle()
         page = next
         controls.clear()
         buttons.clear()
@@ -122,9 +124,18 @@ private class Battlefield(private val host: GameActivity) : View(host) {
         invalidate()
     }
 
+    private var lastStore = 0L
+    private fun storeBattle() {
+        saved = if (battle.result == null) battle to countdown else null
+        prefs.edit().putString("battle_v1", battle.checkpoint(countdown))
+            .putInt("unlocked", unlocked).apply()
+        lastStore = SystemClock.uptimeMillis()
+    }
+
     private fun start(level: Int) {
         battle = Arena(mode,level,fields[level])
         countdown = 3000
+        storeBattle()
         show(Page.PLAY)
     }
 
@@ -162,13 +173,13 @@ private class Battlefield(private val host: GameActivity) : View(host) {
             if (battle.result != null) {
                 if (battle.victory) {
                     unlocked = maxOf(unlocked, min(10,battle.level+2))
-                    prefs.edit().putInt("unlocked",unlocked).apply()
                 }
                 show(Page.END)
                 sound.effects(false, false, false, true)
                 return
             }
         }
+        if (now - lastStore >= 2000) storeBattle()
         sound.effects(shots != battle.volleys, before != battle.hits, lost != battle.destroyed, false)
         postInvalidateOnAnimation()
     }
@@ -224,6 +235,14 @@ private class Battlefield(private val host: GameActivity) : View(host) {
 
     private fun Canvas.menu() {
         button(16f,14f,113f,"‹ 返回大厅") { host.finish() }
+        saved?.let { (arena, remaining) ->
+            button(608f,14f,178f,"继续上局 · 地图 ${arena.level+1}",true) {
+                mode = arena.mode
+                battle = arena
+                countdown = remaining
+                show(Page.PAUSE)
+            }
+        }
         label("双人坦克大战",400f,46f,34f,ink)
         label("双人坦克大战",400f,43f,34f,gold)
         label("按住坦克 360° 拖动   ·   松手停车   ·   自动开火",400f,88f,17f,pale)

@@ -23,7 +23,15 @@ import dev.local.gameapi.AudioSettings
 import dev.local.games.balloon.R
 
 class BalloonActivity : ComponentActivity() {
-    private val round = Round()
+    private lateinit var round: Round
+    private val runKey = "balloons.round.v1"
+    private var lastSave = 0L
+
+    private fun storeRound() {
+        val snapshot = round.checkpoint() ?: return
+        prefs.edit().putString(runKey, snapshot).apply()
+        lastSave = System.nanoTime()
+    }
     private lateinit var scene: Scene
     private val prefs by lazy { getSharedPreferences("audio", MODE_PRIVATE) }
     private val pool = SoundPool.Builder().setMaxStreams(5).setAudioAttributes(
@@ -45,6 +53,7 @@ class BalloonActivity : ComponentActivity() {
         val before = round.screen
         val reward = round.bonus > 0
         if (last != 0L && active) round.tick((now-last)/1e9f)
+        if (round.screen == Screen.PLAY && now - lastSave >= 2_000_000_000L) storeRound()
         last = now
         if (before != round.screen || reward != (round.bonus>0f)) {
             syncAudio()
@@ -56,9 +65,13 @@ class BalloonActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         WindowCompat.setDecorFitsSystemWindows(window,false)
-        round.profile.restore(prefs.getString("balloons.profile.v1",null))
-        round.profile.save = { prefs.edit().putString("balloons.profile.v1",it).apply() }
-        round.menu(if (intent.getBooleanExtra(BalloonGameEntry.RECORDS, false)) Screen.RECORDS else Screen.HOME)
+        val records = intent.getBooleanExtra(BalloonGameEntry.RECORDS, false)
+        round = Round.load(prefs.getString("balloons.profile.v1", null),
+            if (records) null else prefs.getString(runKey, null))
+        round.profile.save = {
+            prefs.edit().putString("balloons.profile.v1", it).remove(runKey).apply()
+        }
+        if (records) round.menu(Screen.RECORDS)
         scene = Scene(round, BitmapFactory.decodeResource(resources,R.drawable.balloon_meadow))
         val audio = AudioSettings(this)
         scene.music = audio.music
@@ -75,7 +88,7 @@ class BalloonActivity : ComponentActivity() {
                     Screen.LOBBY -> finish()
                     Screen.GUIDE -> round.menu(Screen.HOME)
                     Screen.HOME, Screen.RECORDS -> finish()
-                    Screen.PLAY -> round.pause()
+                    Screen.PLAY -> { round.pause(); storeRound() }
                     Screen.PAUSE -> round.resume()
                     Screen.WON, Screen.LOST -> finish()
                 }
@@ -102,6 +115,7 @@ class BalloonActivity : ComponentActivity() {
                     if (before != round.screen) { frame++; return@pointerInteropFilter true }
                     val i = e.actionIndex
                     val control = scene.touch(e.getX(i),e.getY(i),e.pointerCount == 1)
+                    if (control) storeRound()
                     if (round.screen == Screen.LOBBY) {
                         finish()
                         return@pointerInteropFilter true
@@ -180,6 +194,7 @@ class BalloonActivity : ComponentActivity() {
     override fun onPause() {
         resumed = false
         updateActive(false)
+        storeRound()
         super.onPause()
     }
 

@@ -5,6 +5,28 @@ import kotlin.math.*
 fun main() {
     val layouts = mutableSetOf<String>()
     for (n in 1..Arcade.LAST) {
+        val played = Arcade(n).apply {
+            launch()
+            advance(.21f)
+            tiles.removeAt(0)
+            tiles.last().hits = 1
+            drops += Drop(Gift.LIFE, 62f, 450f)
+            lives = 2
+            score = 120
+            wide = 7f
+            fire = 1.5f
+        }
+        val encoded = checkNotNull(played.checkpoint())
+        val paused = checkNotNull(Arcade.restore(encoded, n))
+        check(paused.stage == Stage.PAUSED && paused.checkpoint() == encoded)
+        check(Arcade.restore(encoded.dropLast(6), n) == null)
+        check(Arcade.restore(encoded, n-1) == null)
+        paused.stage = Stage.RUNNING
+        paused.advance(.14f)
+        played.advance(.14f)
+        check(played.checkpoint() == paused.checkpoint())
+        played.stage = Stage.WON
+        check(played.checkpoint() == null)
         val g = Arcade(n)
         check(g.tiles.isNotEmpty())
         check(layouts.add(g.tiles.joinToString { "${it.x}:${it.y}:${it.hits}" }))

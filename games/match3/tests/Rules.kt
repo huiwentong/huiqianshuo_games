@@ -3,6 +3,18 @@ package dev.local.games.gmatch3
 import kotlin.random.Random
 
 fun main() {
+    val played = Board(6, Random(86))
+    val (firstGem, secondGem) = checkNotNull(played.hint())
+    check(played.move(firstGem, secondGem))
+    check(played.checkpoint() == null)
+    do { played.collapse() } while (played.chain())
+    played.ensureMove()
+    val snapshot = checkNotNull(played.checkpoint())
+    val restored = Board.load(6, snapshot)
+    check(restored.moves == 21 && restored.score == played.score)
+    check(restored.gems.contentEquals(played.gems) && restored.hint() == played.hint())
+    check(Board.load(6, snapshot.dropLast(4)).moves == 22)
+    check(Board.load(7, snapshot).moves == 22)
     fun setup() = Board(1, Random(3)).apply {
         for (i in gems.indices) gems[i] = (i/N*2 + i%N)%5
     }

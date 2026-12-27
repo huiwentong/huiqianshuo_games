@@ -2,6 +2,9 @@ package dev.local.balloons
 
 import kotlin.math.*
 import kotlin.random.Random
+import dev.local.gameapi.Checkpoint
+import dev.local.gameapi.finite
+import dev.local.gameapi.intIn
 
 enum class Screen { LOBBY, HOME, PLAY, PAUSE, WON, LOST, RECORDS, GUIDE }
 enum class Kind(val stars: Int) { BASIC(1), HEART(2), STAR(3), RAINBOW(1), BOMB(0), BIRD(10), CLOCK(0), BAD(0), LUCK(0), BURST(0), FLASH(0) }
@@ -125,6 +128,123 @@ class Round(private val random: Random = Random.Default) {
     private var delay = 0f
     private val spacing get() = width / lanes
     private val limit get() = if (screen == Screen.HOME) 4 else lanes * 2
+
+    fun checkpoint(): String? {
+        if (finish > 0 || (screen != Screen.PLAY && screen != Screen.PAUSE)) return null
+        return Checkpoint.encode("balloon/1") {
+            writeLong(level)
+            writeLong(profile.attempts)
+            writeInt(lanes)
+            writeFloat(width)
+            writeFloat(height)
+            writeLong(score)
+            writeDouble(elapsed)
+            writeLong(extra)
+            writeInt(birds)
+            writeInt(bombs)
+            writeInt(flashes)
+            writeBoolean(first)
+            writeFloat(time)
+            writeFloat(drift)
+            writeFloat(delay)
+            writeFloat(bonus)
+            writeFloat(originX)
+            writeFloat(originY)
+            writeFloat(birdClock)
+            writeFloat(turn)
+            writeFloat(angle)
+            writeFloat(jumpX)
+            writeFloat(jumpY)
+            writeInt(deck.size)
+            deck.forEach { writeUTF(it.name) }
+            fun writeBall(b: Balloon) {
+                writeInt(b.lane)
+                writeFloat(b.base)
+                writeFloat(b.x)
+                writeFloat(b.y)
+                writeFloat(b.r)
+                writeFloat(b.speed)
+                writeFloat(b.phase)
+                writeInt(b.color)
+                writeUTF(b.kind.name)
+                writeBoolean(b.smile)
+            }
+            writeInt(balls.size)
+            balls.forEach(::writeBall)
+            writeInt(treats.size)
+            treats.forEach(::writeBall)
+            writeBoolean(bird != null)
+            bird?.let(::writeBall)
+        }
+    }
+
+    companion object {
+        fun load(records: String?, saved: String?): Round {
+            val resumed = Checkpoint.decode(saved, "balloon/1") {
+                val g = Round()
+                g.profile.restore(records)
+                g.level = readLong()
+                require(g.level == g.profile.unlocked && readLong() == g.profile.attempts)
+                g.lanes = intIn(4..5)
+                g.width = finite().also { require(it > 0) }
+                g.height = finite().also { require(it > 0) }
+                g.score = readLong().also { require(it in 0 until g.goal) }
+                g.elapsed = readDouble()
+                g.extra = readLong()
+                require(g.elapsed >= 0 && g.elapsed < g.budget + g.extra)
+                g.birds = readInt()
+                g.bombs = readInt()
+                g.flashes = intIn(0..2)
+                g.first = readBoolean()
+                g.time = finite()
+                g.drift = finite()
+                g.delay = finite()
+                g.bonus = finite().also { require(it in 0f..5f) }
+                g.originX = finite()
+                g.originY = finite()
+                g.birdClock = finite()
+                g.turn = finite()
+                g.angle = finite()
+                g.jumpX = finite()
+                g.jumpY = finite()
+                repeat(intIn(0..7)) { g.deck += Kind.valueOf(readUTF()) }
+                fun readBall(): Balloon {
+                    val lane = intIn(-1..4)
+                    val base = finite()
+                    val x = finite()
+                    return Balloon(lane,base,finite(),finite(),finite(),finite(),intIn(0..5),
+                        Kind.valueOf(readUTF()),readBoolean()).also { it.x = x }
+                }
+                repeat(intIn(0..10)) { g.balls += readBall() }
+                repeat(intIn(0..25)) { g.treats += readBall() }
+                if (readBoolean()) g.bird = readBall()
+                g.screen = Screen.PAUSE
+                g
+            }
+            return resumed ?: Round().apply {
+                profile.restore(records)
+                menu(Screen.HOME)
+            }
+        }
+    }
+
+    // The saved playfield can have a different aspect ratio from the current window.
+    fun resizeBonus(oldW: Float, oldH: Float) {
+        val sx = width / oldW
+        val sy = height / oldH
+        originX *= sx
+        originY *= sy
+        jumpX *= sx
+        jumpY *= sy
+        bird?.let { it.x *= sx; it.y *= sy }
+        val ratio = min(width * .155f, (height - 150) / 6) /
+            min(oldW * .155f, (oldH - 150) / 6)
+        treats.replaceAll { b ->
+            Balloon(0, width / 2 + (b.base - oldW / 2) * ratio,
+                height / 2 + 29 + (b.y - oldH / 2 - 29) * ratio,
+                b.r * ratio, b.speed, b.phase, b.color, b.kind, b.smile)
+        }
+    }
 
     fun menu(page: Screen) {
         require(page == Screen.LOBBY || page == Screen.RECORDS || page == Screen.HOME || page == Screen.GUIDE)

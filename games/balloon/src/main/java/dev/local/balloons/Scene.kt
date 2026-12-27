@@ -76,6 +76,7 @@ class Scene(private val game: Round, private val meadow: Bitmap) {
         if (game.screen == Screen.HOME) game.reset(true)
         else if (oldW != w || oldH != h) {
             game.pause()
+            game.resizeBonus(oldW, oldH)
             game.balls.replaceAll { b ->
                 val lane = b.lane.coerceAtMost(game.lanes-1)
                 val size = w / game.lanes

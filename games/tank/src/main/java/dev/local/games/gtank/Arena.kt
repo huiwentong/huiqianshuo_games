@@ -275,7 +275,7 @@ internal class Arena(val mode: Mode, val level: Int, field: Field) {
     }
 
     // Keep the original 50 ms timers. Resolve movement and projectile hits every 5 ms.
-    private var phase = 0
+    internal var phase = 0
     fun step(input: Controls) {
         if (result != null) return
         val clock = phase == 0

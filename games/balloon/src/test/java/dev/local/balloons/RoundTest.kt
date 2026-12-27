@@ -3,6 +3,27 @@ package dev.local.balloons
 import kotlin.random.Random
 
 fun main() {
+    val session = Round(Random(84)).apply {
+        profile.wins = 3
+        reset()
+        balls.first { it.kind != Kind.BOMB }.let { check(tap(it.x,it.y)) }
+        repeat(245) { tick(1f / 60) }
+        check(bird?.kind == Kind.LUCK)
+        check(tap(bird!!.x, bird!!.y))
+        tick(.5f)
+    }
+    val record = session.profile.encode()
+    val data = checkNotNull(session.checkpoint())
+    val continued = Round.load(record, data)
+    check(continued.screen == Screen.PAUSE && continued.bonus > 0 && continued.treats.isNotEmpty())
+    continued.tick(1f)
+    check(continued.checkpoint() == data)
+    continued.resume()
+    continued.tick(.1f)
+    check(continued.bonus < session.bonus)
+    check(Round.load(record, data.dropLast(4)).screen == Screen.HOME)
+    check(Round.load(null, data).screen == Screen.HOME)
+    check(Round.load(record, null).level == 4L)
     val g = Round(Random(1234))
     check(g.screen == Screen.LOBBY)
     g.menu(Screen.HOME)

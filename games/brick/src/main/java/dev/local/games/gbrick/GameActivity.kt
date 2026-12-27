@@ -70,16 +70,27 @@ private class Field(context: Context, val leave: () -> Unit) : View(context) {
             setPadding(cutout.left,cutout.top,cutout.right,cutout.bottom)
             insets
         }
-        reset(unlocked)
+        bind(Arcade.restore(prefs.getString("round_v1", null), unlocked) ?: Arcade(unlocked))
     }
 
     private fun beep(type: Int) {
         if (audio.sound) tone?.startTone(type, 65)
     }
 
+    private var lastSave = 0L
+    private fun store() {
+        prefs.edit().putString("round_v1", game.checkpoint()).apply()
+        lastSave = System.nanoTime()
+    }
+
     private fun reset(level: Int) {
-        game = Arcade(level)
-        best = prefs.getInt("best_$level",0)
+        bind(Arcade(level))
+        store()
+    }
+
+    private fun bind(round: Arcade) {
+        game = round
+        best = prefs.getInt("best_${game.level}",0)
         sparks.clear()
         trailSize = 0
         game.hit = { tile ->
@@ -117,15 +128,20 @@ private class Field(context: Context, val leave: () -> Unit) : View(context) {
             if (game.stage == Stage.WON) {
                 unlocked = max(unlocked, min(Arcade.LAST,game.level+1))
                 best = max(best,game.score)
-                prefs.edit().putInt("level",unlocked).putInt("best_${game.level}",best).apply()
+                prefs.edit().putInt("level",unlocked).putInt("best_${game.level}",best)
+                    .remove("round_v1").apply()
                 beep(ToneGenerator.TONE_PROP_ACK)
-            } else beep(ToneGenerator.TONE_PROP_NACK)
-        }
+            } else {
+                store()
+                beep(ToneGenerator.TONE_PROP_NACK)
+            }
+        } else if (now - lastSave >= 2_000_000_000L) store()
     }
 
     fun back() { if (game.stage == Stage.RUNNING) pause() else leave() }
     fun pause() {
         game.pause()
+        store()
         pointer = -1
         tone?.stopTone()
         invalidate()

@@ -6,7 +6,7 @@
 
 ## 存档
 
-SharedPreferences 文件 brick 中的 level 保存最高解锁关卡，best_1 至 best_20 保存各关通关最高分。仅通关写入，未完成的关卡退出后重新开始。
+SharedPreferences 文件 brick 中的 level 保存最高解锁关卡，best_1 至 best_20 保存各关通关最高分。`round_v1` 另存当前关和对局，每 2 秒或暂停、切关、丢球时写入。未发球时恢复至准备页，正在运动的球恢复至暂停页。胜负结算清除局中存档。
 
 ## 验收
 

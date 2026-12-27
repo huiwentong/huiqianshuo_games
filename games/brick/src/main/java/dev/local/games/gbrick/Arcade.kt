@@ -1,6 +1,9 @@
 package dev.local.games.gbrick
 
 import kotlin.math.*
+import dev.local.gameapi.Checkpoint
+import dev.local.gameapi.finite
+import dev.local.gameapi.intIn
 
 internal enum class Stage { READY, RUNNING, PAUSED, WON, LOST }
 internal enum class Gift(val symbol: String) { WIDE("↔"), LIFE("+"), FIRE("穿") }
@@ -12,6 +15,26 @@ internal class Arcade(val level: Int) {
         const val LAST = 20
         const val FLOOR = 566f
         const val R = 6f
+
+        fun restore(saved: String?, unlocked: Int): Arcade? = Checkpoint.decode(saved, "brick/1") {
+            val game = Arcade(intIn(1..unlocked))
+            game.stage = if (readBoolean()) Stage.READY else Stage.PAUSED
+            game.lives = intIn(1..5)
+            game.score = intIn(0..Int.MAX_VALUE)
+            game.fire = finite().also { require(it in 0f..6f) }
+            game.wide = finite().also { require(it in 0f..12f) }
+            game.move(finite())
+            game.x = finite()
+            game.y = finite()
+            game.vx = finite()
+            game.vy = finite()
+            require(intIn(1..72) == game.tiles.size)
+            for (tile in game.tiles) tile.hits = intIn(0..tile.hits)
+            game.tiles.removeAll { it.hits == 0 }
+            require(game.tiles.isNotEmpty())
+            repeat(intIn(0..72)) { game.drops += Drop(Gift.valueOf(readUTF()), finite(), finite()) }
+            game
+        }
     }
     var stage = Stage.READY
     var lives = 3
@@ -45,6 +68,30 @@ internal class Arcade(val level: Int) {
             val gift = if (code % 7 == 0) Gift.values()[(code/7) % 3] else null
             val hits = if (gift == null && code % 10 <= level / 4) 2 else 1
             tiles += Tile(22f + col*40, 126f + row*23, (row+level-1)%5, hits, gift)
+        }
+    }
+
+    // Preserve original slot order even when individual bricks have been removed.
+    private val layout = tiles.toList()
+
+    fun checkpoint(): String? {
+        if (stage == Stage.WON || stage == Stage.LOST) return null
+        return Checkpoint.encode("brick/1") {
+            writeInt(level)
+            writeBoolean(stage == Stage.READY)
+            writeInt(lives)
+            writeInt(score)
+            writeFloat(fire)
+            writeFloat(wide)
+            writeFloat(paddle)
+            writeFloat(x)
+            writeFloat(y)
+            writeFloat(vx)
+            writeFloat(vy)
+            writeInt(layout.size)
+            layout.forEach { writeInt(if (it in tiles) it.hits else 0) }
+            writeInt(drops.size)
+            drops.forEach { writeUTF(it.gift.name); writeFloat(it.x); writeFloat(it.y) }
         }
     }
 

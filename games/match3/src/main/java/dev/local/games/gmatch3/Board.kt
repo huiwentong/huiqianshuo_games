@@ -2,6 +2,8 @@ package dev.local.games.gmatch3
 
 import kotlin.math.abs
 import kotlin.random.Random
+import dev.local.gameapi.Checkpoint
+import dev.local.gameapi.intIn
 
 internal const val N = 8
 internal const val CROSS = 10
@@ -25,6 +27,33 @@ internal class Board(val level: Int, private val rng: Random = Random.Default) {
     private fun color() = rng.nextInt(if (level < 5) 5 else 6)
 
     init { refresh() }
+
+    // Only settled boards are persisted. A cascade is one move, including all its upgrades.
+    fun checkpoint(): String? {
+        if (score >= goal || moves == 0 || hits.isNotEmpty()) return null
+        return Checkpoint.encode("match3/1") {
+            writeInt(level)
+            writeInt(moves)
+            writeInt(score)
+            gems.forEach(::writeInt)
+        }
+    }
+
+    companion object {
+        fun load(level: Int, saved: String?): Board = Checkpoint.decode(saved, "match3/1") {
+            require(readInt() == level)
+            val board = Board(level)
+            board.moves = intIn(1..22)
+            board.score = intIn(0 until board.goal)
+            for (i in board.gems.indices) {
+                val gem = intIn(0..25)
+                require(gem % 10 <= if (level < 5) 4 else 5)
+                board.gems[i] = gem
+            }
+            require(board.runs().isEmpty() && board.hint() != null)
+            board
+        } ?: Board(level)
+    }
 
     private fun refresh() {
         do {

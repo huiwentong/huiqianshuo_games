@@ -19,7 +19,7 @@
 ## 资源与存档
 
 - [地图数据](src/main/assets/tank_maps.txt) 按关卡排列，每张图一行名称和提示，随后 13 行、每行 19 格。`.` 为空地，`b` 为砖墙，`#` 为钢墙，`~` 为水域。变更地形时同步更新图册和脑图。
-- 本机 SharedPreferences 文件 `tank` 的整数键 `unlocked` 保存已开放的最高合作关卡，范围 1～10，默认 1。没有半局存档。玩具沙盘使用透明图集 `tank_toys.png`。对局循环播放《玩具巡游》，开火、命中、击毁、结算使用四个独立音效。暂停页可分别切换全局 `AudioSettings.music` 和 `AudioSettings.sound`。
+- 本机 SharedPreferences 文件 `tank` 的整数键 `unlocked` 保存已开放的最高合作关卡，范围 1～10，默认 1。`battle_v1` 保存最近一局，开局、约每 2 秒及暂停时写入。模式页点“继续上局”可恢复至暂停页，继续后需重新按住坦克。结算移除，重新开始会替换上一局。玩具沙盘使用透明图集 `tank_toys.png`。对局循环播放《玩具巡游》，开火、命中、击毁、结算使用四个独立音效。暂停页可分别切换全局 `AudioSettings.music` 和 `AudioSettings.sound`。
 
 ## 验收
 

@@ -64,7 +64,8 @@ internal class Flagship(y: Float) : Cruiser(y, Kind.FLAGSHIP) {
 
 // Coordinates are logical pixels. All timers advance only on simulation ticks (60 Hz).
 internal class Flight(val pilot: Pilot, val height: Float, val level: Int = 1, val carried: Int = 0,
-                      private val rng: Random = Random.Default, var pixelScale: Float = 1f) {
+                      rng: Random = Random.Default, var pixelScale: Float = 1f,
+                      val seed: Int = rng.nextInt()) {
     var onCue: (Cue) -> Unit = {}
     val plane = Point(180f, height - 106)
     val enemies = mutableListOf<Enemy>()
@@ -88,7 +89,7 @@ internal class Flight(val pilot: Pilot, val height: Float, val level: Int = 1, v
     private var target: Point? = null
     private val growth = 1f + .025f * (level - 1)
     val bossRound = level % 4 == 0
-    val boss = if (!bossRound) null else when (rng.nextInt(3)) {
+    val boss = if (!bossRound) null else when (Random(seed).nextInt(3)) {
         0 -> Enemy(Kind.CARRIER, 180f, height / 4)
         1 -> Cruiser(height / 4)
         else -> Flagship(height / 4)
@@ -214,6 +215,12 @@ internal class Flight(val pilot: Pilot, val height: Float, val level: Int = 1, v
     }
 
     private fun spawn() {
+        // The same seed and tick reproduce future waves after a checkpoint.
+        if (tick % 99 != 1 && tick % 330 != 90) {
+            if (boss != null) formation(boss)
+            return
+        }
+        val rng = Random(seed xor tick)
         if (boss != null) formation(boss)
         else if (tick % 99 == 1) {
             val kind = when (rng.nextInt(10)) {

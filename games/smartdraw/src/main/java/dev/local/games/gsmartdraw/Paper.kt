@@ -18,10 +18,19 @@ class Paper(context: Context) : View(context) {
     private var insetY = 0f
     private var paperInUse = false
     private lateinit var page: Bitmap
-    private var savedGeneration = 0
-    val generation get() = page.generationId
-    val dirty get() = ::page.isInitialized && savedGeneration != generation
-    fun saved(id: Int) { savedGeneration = id }
+    private val draft = Draft(context.filesDir)
+    private val autoSave = Runnable { draft.submit(page) }
+
+    fun flushDraft(): Boolean {
+        finishGesture()
+        removeCallbacks(autoSave)
+        return !paperInUse || draft.flush(page)
+    }
+
+    fun closeDraft() {
+        removeCallbacks(autoSave)
+        draft.close()
+    }
 
     private val active = mutableMapOf<Int, Gesture>()
     private var pending: Gesture? = null
@@ -44,6 +53,11 @@ class Paper(context: Context) : View(context) {
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         if (w <= 0 || h <= 0) return
         finishGesture()
+        if (!::page.isInitialized) draft.load()?.let {
+            page = it
+            paperInUse = true
+            history = UndoHistory((24*1024*1024 / page.byteCount).coerceIn(1,24))
+        }
         // Keep the bitmap and undo stack in one coordinate space across rotations.
         if (paperInUse) {
             scale = max(page.width.toFloat()/w, page.height.toFloat()/h)
@@ -58,7 +72,6 @@ class Paper(context: Context) : View(context) {
         next.eraseColor(Color.WHITE)
         page = next
         history = UndoHistory((24*1024*1024 / page.byteCount).coerceIn(1,24))
-        savedGeneration = generation
     }
 
     override fun onDraw(canvas: Canvas) {
@@ -93,6 +106,8 @@ class Paper(context: Context) : View(context) {
         reveal = center
         page = next
         if (animate) transition.start()
+        removeCallbacks(autoSave)
+        postDelayed(autoSave, 500L)
         invalidate()
     }
 
@@ -110,7 +125,6 @@ class Paper(context: Context) : View(context) {
         val blank = Bitmap.createBitmap(page.width,page.height,Bitmap.Config.ARGB_8888)
         blank.eraseColor(Color.WHITE)
         change(blank,true)
-        savedGeneration = generation
     }
 
     fun snapshot(): Bitmap {

@@ -7,6 +7,27 @@ import org.junit.Test
 class ArenaTest {
     private val fields = Field.parse(File("src/main/assets/tank_maps.txt").readText())
     private val idle = IntArray(2)
+
+    @Test fun restoreEveryModeAndMapWithoutReplayingElapsedTime() {
+        for (mode in Mode.entries) for (index in fields.indices) {
+            val original = arena(mode, index)
+            val input = Controls()
+            assertEquals(1875, loadBattle(original.checkpoint(1875), fields, 10)!!.second)
+            repeat(77) { original.step(input) }
+            original.tanks[0].shield = 15
+            val data = original.checkpoint(0)!!
+            val (copy, remaining) = loadBattle(data, fields, 10)!!
+            assertEquals(0, remaining)
+            assertEquals(data, copy.checkpoint(0))
+            assertNull(loadBattle(data.dropLast(5), fields, 10))
+            if (mode == Mode.TEAM) assertNull(loadBattle(data, fields, index))
+            repeat(2000) { original.step(input); copy.step(input) }
+            assertEquals(original.result, copy.result)
+            assertEquals(original.checkpoint(0), copy.checkpoint(0))
+            copy.result = "done"
+            assertNull(copy.checkpoint(0))
+        }
+    }
     private fun arena(mode: Mode = Mode.DUEL, level: Int = 0) = Arena(mode,level,fields[level])
 
     private fun Arena.tick(input: IntArray) {

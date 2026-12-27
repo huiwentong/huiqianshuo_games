@@ -94,9 +94,10 @@ internal class Radar {
         h = height
         buttons.clear()
         background(f?.tick ?: 0)
-        if (f != null) {
+        if (f != null && page !in listOf(Page.BASE,Page.GUIDE,Page.RECORDS)) {
             battle(f)
             if (page == Page.PLAY) return
+            buttons.clear()
             c.drawColor(0xcc060d20.toInt())
         }
         val mid = h/2
@@ -118,10 +119,28 @@ internal class Radar {
                 upgrade(Upgrade.POWER,129f,"×%.2f".format(pilot.factor),if(pilot.factor*30>=100)"已满" else "+0.02")
                 upgrade(Upgrade.ENGINE,238f,"${pilot.maxSpeed} 像素/秒","+10")
                 text("点击属性，消耗 1 积分永久升级",180f,mid+86,12f,muted)
-                button("出击",20f,mid+104,320f,"开始出击",true)
+                if (f == null) button("出击",20f,mid+104,320f,"开始出击",true)
+                else {
+                    button("出击",20f,mid+104,204f,"继续游戏 · 第${f.level}关",true)
+                    button("从头开始",232f,mid+104,108f)
+                }
                 button("作战指南",20f,mid+160,156f)
                 button("飞行成就",184f,mid+160,156f)
                 button("返回大厅",100f,mid+216,160f)
+            }
+            Page.READY -> if (f != null) {
+                text("第 ${f.level} 关",180f,mid-146,32f,white,true)
+                text("生命 ${ceil(f.hp).toInt()}    ·    本局 ${f.score} 分",180f,mid-96,16f,gold)
+                button("出击",38f,mid-48,284f,"继续游戏",true)
+                button("从头开始",38f,mid+10,284f)
+                button("返回机库",38f,mid+68,284f)
+            }
+            Page.RESTART -> {
+                text("从第 1 关重新开始？",180f,mid-102,23f,white,true)
+                text("将替换当前进度，本局得分归零。",180f,mid-47,15f,muted)
+                text("保留积分、永久升级和最高纪录。",180f,mid-20,15f,aqua)
+                button("取消",38f,mid+20,284f,primary=true)
+                button("确认重开",38f,mid+78,284f,"确认从头开始")
             }
             Page.RECORDS -> {
                 text("飞行成就",180f,mid-166,29f,white,true)
@@ -155,14 +174,15 @@ internal class Radar {
                 button("音乐",38f,mid-82,136f, "音乐  "+if(audio.music)"开" else "关")
                 button("音效",186f,mid-82,136f,"音效  "+if(audio.sound)"开" else "关")
                 button("继续飞行",38f,mid-16,284f,primary=true)
-                button("返回机库",38f,mid+42,284f)
+                button("返回机库",38f,mid+42,138f)
+                button("从头开始",184f,mid+42,138f)
                 button("返回大厅",38f,mid+100,284f)
             }
             Page.WIN, Page.LOSS -> if (f!=null) {
                 text("第 ${f.level} 关",180f,mid-158,17f,muted)
                 text(if(f.won)"战区已通过" else "战机损毁",180f,mid-114,30f,if(f.won)aqua else coral,true)
                 text("本关 +${f.score-f.carried}    本局 ${f.score}    最佳 ${pilot.record}",180f,mid-50,16f,gold)
-                button(if(f.won)"下一关" else "重新出击",38f,mid,284f,primary=true)
+                button(if(f.won)"下一关" else "重试本关",38f,mid,284f,primary=true)
                 button("返回机库",38f,mid+58,284f)
                 button("返回大厅",38f,mid+116,284f)
             }
