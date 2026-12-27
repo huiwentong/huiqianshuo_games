@@ -24,7 +24,14 @@ class Paper(context: Context) : View(context) {
     val dirty get() = ::page.isInitialized && savedGeneration != generation
     fun saved(id: Int) { savedGeneration = id }
 
-    private val active = mutableMapOf<Int, Gesture>()
+    private val active = mutableMapOf<Int, Gesture>() // Only MOVE can share a gesture.
+    private val drawing = FingerStrokes<Gesture>(
+        create = { x,y,solo -> Gesture(x,y,takeTap(x,y,solo)) },
+        extend = { stroke,x,y -> stroke.advance(x,y) },
+        finish = { stroke,canTap -> complete(stroke,canTap) },
+        smooth = { it.kind != Tool.STAMP }
+    )
+    private var eventTime = 0L
     // Remove all held islands before drawing any previews. This lets two
     // children exchange positions without erasing one another's artwork.
     private var moveBase: Bitmap? = null
@@ -75,8 +82,9 @@ class Paper(context: Context) : View(context) {
             canvas.drawBitmap(old,0f,0f,fade)
             canvas.restore()
         }
-        pending?.takeIf { it.kind == Tool.STAMP }?.draw(canvas)
-        for (g in active.values.distinct()) if (g.moving || g.kind == Tool.STAMP || g.transform != null) g.draw(canvas)
+        pending?.takeIf { it.kind != Tool.MOVE }?.draw(canvas)
+        drawing.preview { it.draw(canvas) }
+        for (g in active.values.distinct()) if (g.transform != null) g.draw(canvas)
         canvas.restore()
     }
 
@@ -119,6 +127,7 @@ class Paper(context: Context) : View(context) {
 
     fun finishGesture() {
         flushTap()
+        drawing.finishAll()
         for (g in active.values.distinct()) {
             active.values.removeAll { it === g }
             if (g.transform != null) land(g) else if (g.moving) commit(g)
@@ -171,7 +180,6 @@ class Paper(context: Context) : View(context) {
         val color = ink
         private val index = shape
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = ink }
-        private val tip = LazyTip(x,y,6*unit)
         private var dx = 0f
         private var dy = 0f
         var moving = false
@@ -218,22 +226,15 @@ class Paper(context: Context) : View(context) {
             return a in 0 until bitmap.width && b in 0 until bitmap.height && bitmap.getPixel(a,b) != Color.TRANSPARENT
         }
 
-        fun advance(a: Float,b: Float,last: Boolean = false) {
+        fun advance(a: Float,b: Float) {
             dx = a-x
             dy = b-y
-            if (!moving && hypot(dx,dy) < 4*unit) return
             if (!moving) {
                 first?.let { commit(it) }
                 first = null
                 moving = true
             }
-            if (trace != null) {
-                if (last) trace.extend(a,b)
-                else {
-                    tip.follow(a,b)
-                    trace.extend(tip.x,tip.y)
-                }
-            }
+            trace?.extend(a,b)
         }
 
         fun draw(c: Canvas) {
@@ -312,63 +313,88 @@ class Paper(context: Context) : View(context) {
         group.transform?.grab(points)
     }
 
-    private fun down(e: MotionEvent) {
-        val i = e.actionIndex
-        val id = e.getPointerId(i)
-        val x = e.getX(i)*scale
-        val y = e.getY(i)*scale
+    private fun takeTap(x: Float, y: Float, solo: Boolean): Gesture? {
         val first = pending?.takeIf {
-            active.isEmpty() && e.eventTime-tapTime <= timeout && hypot(x-it.x,y-it.y) < 24*unit
+            solo && eventTime-tapTime <= timeout && hypot(x-it.x,y-it.y) < 24*unit
         }
         if (first != null) {
             removeCallbacks(commitTap)
             pending = null
         } else flushTap()
-        val g = Gesture(x,y,first)
-        if (tool == Tool.MOVE) startMove(e,id,Touch(x,y),g) else active[id] = g
+        return first
     }
 
-    private fun up(e: MotionEvent) {
-        val i = e.actionIndex
-        val g = active.remove(e.getPointerId(i)) ?: return
-        if (g.kind == Tool.MOVE) {
-            val remaining = e.contacts(g)
-            if (remaining.isNotEmpty()) {
-                g.transform?.grab(remaining)
-                return
-            }
-            if (g.transform != null) land(g)
-        } else g.advance(e.getX(i)*scale,e.getY(i)*scale,true)
+    private fun complete(g: Gesture, canTap: Boolean) {
         flushTap()
         when {
-            g.moving || active.isNotEmpty() -> commit(g)
+            !canTap -> {
+                g.first?.let { commit(it) }
+                commit(g)
+            }
             g.first != null -> fill(g.first!!)
             else -> {
                 pending = g
-                tapTime = e.eventTime
+                tapTime = eventTime
                 postDelayed(commitTap,timeout)
             }
         }
     }
 
-    override fun onTouchEvent(e: MotionEvent): Boolean {
-        if (tool == Tool.MOVE && e.actionMasked != MotionEvent.ACTION_CANCEL) updateMoves(e)
+    private fun moveEvent(e: MotionEvent) {
+        if (e.actionMasked != MotionEvent.ACTION_CANCEL) updateMoves(e)
+        val i = e.actionIndex
         when (e.actionMasked) {
-            MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> down(e)
-            MotionEvent.ACTION_MOVE -> if (tool != Tool.MOVE) {
-                for (i in 0 until e.pointerCount) {
-                    val g = active[e.getPointerId(i)] ?: continue
-                    for (j in 0 until e.historySize)
-                        g.advance(e.getHistoricalX(i,j)*scale,e.getHistoricalY(i,j)*scale)
-                    g.advance(e.getX(i)*scale,e.getY(i)*scale)
-                }
+            MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
+                val x = e.getX(i)*scale
+                val y = e.getY(i)*scale
+                val g = Gesture(x,y,takeTap(x,y,active.isEmpty()))
+                startMove(e,e.getPointerId(i),Touch(x,y),g)
             }
-            MotionEvent.ACTION_POINTER_UP, MotionEvent.ACTION_UP -> up(e)
+            MotionEvent.ACTION_POINTER_UP, MotionEvent.ACTION_UP -> {
+                val g = active.remove(e.getPointerId(i)) ?: return
+                val remaining = e.contacts(g)
+                if (remaining.isNotEmpty()) {
+                    g.transform?.grab(remaining)
+                    return
+                }
+                if (g.transform != null) land(g)
+                complete(g,!g.moving && active.isEmpty())
+            }
             MotionEvent.ACTION_CANCEL -> {
                 active.clear()
                 moveBase = null
             }
         }
+    }
+
+    private fun drawEvent(e: MotionEvent) {
+        if (e.actionMasked == MotionEvent.ACTION_CANCEL) {
+            drawing.finishAll()
+            return
+        }
+        val down = e.actionMasked == MotionEvent.ACTION_DOWN || e.actionMasked == MotionEvent.ACTION_POINTER_DOWN
+        val up = e.actionMasked == MotionEvent.ACTION_UP || e.actionMasked == MotionEvent.ACTION_POINTER_UP
+        // Pointer changes carry coordinates for the other children too. Consume
+        // each batch in chronological order before starting or ending a stroke.
+        for (j in 0 until e.historySize) {
+            for (i in 0 until e.pointerCount) {
+                drawing.sample(e.getPointerId(i),e.getHistoricalX(i,j)*scale,e.getHistoricalY(i,j)*scale)
+            }
+        }
+        for (i in 0 until e.pointerCount) {
+            drawing.sample(e.getPointerId(i),e.getX(i)*scale,e.getY(i)*scale,up && i == e.actionIndex)
+        }
+        val i = e.actionIndex
+        if (up) drawing.up(e.getPointerId(i))
+        if (down) drawing.down(e.getPointerId(i),e.getX(i)*scale,e.getY(i)*scale,unit)
+    }
+
+    override fun onTouchEvent(e: MotionEvent): Boolean {
+        eventTime = e.eventTime
+        if (e.actionMasked == MotionEvent.ACTION_DOWN) parent?.requestDisallowInterceptTouchEvent(true)
+        if (tool == Tool.MOVE) moveEvent(e) else drawEvent(e)
+        if (e.actionMasked == MotionEvent.ACTION_UP || e.actionMasked == MotionEvent.ACTION_CANCEL)
+            parent?.requestDisallowInterceptTouchEvent(false)
         invalidate()
         return true
     }
