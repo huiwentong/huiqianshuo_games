@@ -5,6 +5,8 @@ import org.junit.Test
 import kotlin.math.*
 
 class MoveTransformTest {
+    private fun MoveTransform.grab(vararg p: Touch) = grab(p.indices.associateWith { p[it] })
+    private fun MoveTransform.update(vararg p: Touch) = update(p.indices.associateWith { p[it] })
     private val mid = Touch(100f,100f)
     private val a = Touch(80f,100f)
     private val b = Touch(120f,100f)
@@ -83,5 +85,52 @@ class MoveTransformTest {
         near(10f,move.pose.center.y)
         move.update(a)
         assertFalse(move.changed)
+    }
+    @Test fun tenFingersRotateScaleAndTranslateDespiteIndexReordering() {
+        val move = selection()
+        val start = (0 until 10).associate { i -> 3*i to Touch(70f+6*i,80f+i*i/2f) }
+        move.grab(start)
+        val end = start.keys.reversed().associateWith { id ->
+            val p = start.getValue(id)
+            Touch(110f-1.5f*(p.y-100),90f+1.5f*(p.x-100))
+        }
+        move.update(end)
+        near(110f,move.pose.center.x)
+        near(90f,move.pose.center.y)
+        near(1.5f,move.pose.zoom)
+        near(90f,move.pose.degrees)
+        val local = move.local(Touch(110f,105f))
+        near(30f,local.x)
+        near(10f,local.y)
+    }
+
+    @Test fun thirdFingerContributesEvenWhenOthersAreStill() {
+        val move = selection()
+        val points = mapOf(2 to a, 7 to b, 11 to mid)
+        move.grab(points)
+        move.update(points + (11 to Touch(100f,130f)))
+        near(110f,move.pose.center.y)
+        near(1f,move.pose.zoom)
+    }
+
+    @Test fun independentGroupsCanDropAndAddFingersWithoutJumping() {
+        val left = selection()
+        val right = selection()
+        val initial = mapOf(1 to a, 4 to b, 7 to mid)
+        val other = mapOf(2 to a, 5 to b)
+        left.grab(initial)
+        right.grab(other)
+        left.update(initial.mapValues { Touch(it.value.x-20,it.value.y) })
+        right.update(other.mapValues { Touch(it.value.x+30,it.value.y) })
+        val remaining = mapOf(7 to a)
+        left.grab(remaining)
+        left.update(remaining)
+        near(80f,left.pose.center.x)
+        left.update(mapOf(7 to Touch(85f,100f)))
+        near(85f,left.pose.center.x)
+        left.grab(initial)
+        left.update(initial)
+        near(85f,left.pose.center.x)
+        near(130f,right.pose.center.x)
     }
 }

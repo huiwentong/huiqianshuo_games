@@ -8,6 +8,10 @@ import kotlin.math.*
 
 class Paper(context: Context) : View(context) {
     var tool = Tool.BRUSH
+        set(value) {
+            if (field != value && (field == Tool.MOVE || value == Tool.MOVE)) finishGesture()
+            field = value
+        }
     var brush = 0
     var thickness = 1
     var shape = 0
@@ -21,6 +25,9 @@ class Paper(context: Context) : View(context) {
     fun saved(id: Int) { savedGeneration = id }
 
     private val active = mutableMapOf<Int, Gesture>()
+    // Remove all held islands before drawing any previews. This lets two
+    // children exchange positions without erasing one another's artwork.
+    private var moveBase: Bitmap? = null
     private var pending: Gesture? = null
     private var tapTime = 0L
     private val timeout = ViewConfiguration.getDoubleTapTimeout().toLong()
@@ -55,7 +62,7 @@ class Paper(context: Context) : View(context) {
     override fun onDraw(canvas: Canvas) {
         canvas.save()
         canvas.scale(1/scale,1/scale)
-        canvas.drawBitmap(page,0f,0f,null)
+        canvas.drawBitmap(moveBase ?: page,0f,0f,null)
         previous?.let { old ->
             val fraction = transition.animatedFraction
             canvas.save()
@@ -69,7 +76,7 @@ class Paper(context: Context) : View(context) {
             canvas.restore()
         }
         pending?.takeIf { it.kind == Tool.STAMP }?.draw(canvas)
-        for (g in active.values) if (g.moving || g.kind == Tool.STAMP) g.draw(canvas)
+        for (g in active.values.distinct()) if (g.moving || g.kind == Tool.STAMP || g.transform != null) g.draw(canvas)
         canvas.restore()
     }
 
@@ -112,15 +119,18 @@ class Paper(context: Context) : View(context) {
 
     fun finishGesture() {
         flushTap()
-        for (g in active.values) if (g.moving) commit(g)
-        active.clear()
+        for (g in active.values.distinct()) {
+            active.values.removeAll { it === g }
+            if (g.transform != null) land(g) else if (g.moving) commit(g)
+        }
+        moveBase = null
         transition.end()
         previous = null
         invalidate()
     }
 
-    private fun pixels() = IntArray(page.width*page.height).also {
-        page.getPixels(it,0,page.width,0,0,page.width,page.height)
+    private fun pixels(source: Bitmap = page) = IntArray(page.width*page.height).also {
+        source.getPixels(it,0,page.width,0,0,page.width,page.height)
     }
 
     private fun fill(g: Gesture) {
@@ -132,9 +142,26 @@ class Paper(context: Context) : View(context) {
     }
 
     private fun commit(g: Gesture) {
-        if (g.kind == Tool.MOVE && g.transform?.changed != true) return
+        if (g.kind == Tool.MOVE) return
         val next = page.copy(Bitmap.Config.ARGB_8888,true)
         g.draw(Canvas(next))
+        history.push(page)
+        change(next)
+    }
+
+    private fun land(g: Gesture) {
+        val background = checkNotNull(moveBase)
+        val changed = g.transform?.changed == true
+        if (changed) g.draw(Canvas(background)) else g.original(Canvas(background))
+        val held = active.values.distinct().filter { it.transform != null }
+        if (held.isEmpty()) moveBase = null
+        if (!changed) return
+        val next = if (held.isEmpty()) background else {
+            val snapshot = background.copy(Bitmap.Config.ARGB_8888,true)
+            val c = Canvas(snapshot)
+            held.forEach { it.original(c) }
+            snapshot
+        }
         history.push(page)
         change(next)
     }
@@ -156,19 +183,40 @@ class Paper(context: Context) : View(context) {
         }
         private var left = 0
         private var top = 0
-        private val cut = if (kind == Tool.MOVE) {
-            island(pixels(),page.width,x.toInt(),y.toInt())?.let {
-                left = it.left
-                top = it.top
-                Bitmap.createBitmap(it.pixels,it.w,it.h,Bitmap.Config.ARGB_8888)
-            }
-        } else null
+        private var cut: Bitmap? = null
+        var transform: MoveTransform? = null
+            private set
 
-        val transform = cut?.let {
-            MoveTransform(Touch(left+it.width/2f,top+it.height/2f),it.width,it.height,
-                page.width,page.height,Touch(x,y))
+        fun select(point: Touch): Boolean {
+            val base = moveBase ?: page
+            val a = floor(point.x).toInt()
+            val b = floor(point.y).toInt()
+            if (a !in 0 until base.width || b !in 0 until base.height || base.getPixel(a,b) == Color.WHITE) return false
+            val part = island(pixels(base),base.width,a,b) ?: return false
+            left = part.left
+            top = part.top
+            cut = Bitmap.createBitmap(part.pixels,part.w,part.h,Bitmap.Config.ARGB_8888)
+            transform = MoveTransform(Touch(left+part.w/2f,top+part.h/2f),part.w,part.h,
+                page.width,page.height,point)
+            val background = moveBase ?: page.copy(Bitmap.Config.ARGB_8888,true)
+            moveBase = background
+            paint.colorFilter = PorterDuffColorFilter(Color.WHITE,PorterDuff.Mode.SRC_IN)
+            original(Canvas(background))
+            paint.colorFilter = null
+            return true
         }
-        var partner: Int? = null
+
+        fun original(c: Canvas) {
+            cut?.let { c.drawBitmap(it,left.toFloat(),top.toFloat(),paint) }
+        }
+
+        fun contains(point: Touch): Boolean {
+            val bitmap = cut ?: return false
+            val local = checkNotNull(transform).local(point)
+            val a = floor(local.x).toInt()
+            val b = floor(local.y).toInt()
+            return a in 0 until bitmap.width && b in 0 until bitmap.height && bitmap.getPixel(a,b) != Color.TRANSPARENT
+        }
 
         fun advance(a: Float,b: Float,last: Boolean = false) {
             dx = a-x
@@ -179,7 +227,6 @@ class Paper(context: Context) : View(context) {
                 first = null
                 moving = true
             }
-            transform?.update(Touch(a,b))
             if (trace != null) {
                 if (last) trace.extend(a,b)
                 else {
@@ -199,9 +246,6 @@ class Paper(context: Context) : View(context) {
                 c.restore()
             }
             cut?.let {
-                paint.colorFilter = PorterDuffColorFilter(Color.WHITE,PorterDuff.Mode.SRC_IN)
-                c.drawBitmap(it,left.toFloat(),top.toFloat(),paint)
-                paint.colorFilter = null
                 val pose = checkNotNull(transform).pose
                 c.save()
                 c.translate(pose.center.x,pose.center.y)
@@ -214,71 +258,90 @@ class Paper(context: Context) : View(context) {
         }
     }
 
-    private fun MotionEvent.touch(id: Int): Touch {
-        val i = findPointerIndex(id)
-        return Touch(getX(i)*scale,getY(i)*scale)
+    private fun MotionEvent.contacts(g: Gesture): Map<Int,Touch> {
+        val points = linkedMapOf<Int,Touch>()
+        for (i in 0 until pointerCount) {
+            val id = getPointerId(i)
+            if (active[id] === g) points[id] = Touch(getX(i)*scale,getY(i)*scale)
+        }
+        return points
+    }
+
+    private fun updateMoves(e: MotionEvent) {
+        for (g in active.values.distinct()) {
+            val transform = g.transform ?: continue
+            val points = e.contacts(g)
+            if (!g.moving && points.size == 1) {
+                val p = points.values.first()
+                if (hypot(p.x-g.x,p.y-g.y) < 4*unit) continue
+            }
+            g.moving = true
+            g.first = null
+            transform.update(points)
+        }
+    }
+
+    private fun startMove(e: MotionEvent, id: Int, point: Touch, fresh: Gesture) {
+        val near = active.keys.minByOrNull {
+            val i = e.findPointerIndex(it)
+            hypot(e.getX(i)*scale-point.x,e.getY(i)*scale-point.y)
+        }
+        val nearest = active[near]
+        val hit = active.values.distinct().lastOrNull { it.contains(point) }
+        val group = when {
+            hit != null -> hit
+            fresh.select(point) -> fresh
+            nearest?.transform != null -> nearest
+            near != null && nearest != null -> {
+                val i = e.findPointerIndex(near)
+                val middle = Touch((e.getX(i)*scale+point.x)/2,(e.getY(i)*scale+point.y)/2)
+                if (fresh.select(middle)) active[near] = fresh
+                fresh
+            }
+            else -> fresh
+        }
+        if (near != null && nearest?.transform == null && group.transform != null) {
+            active[near] = group
+        }
+        active[id] = group
+        val points = e.contacts(group)
+        if (points.size > 1) {
+            group.first = null
+            group.moving = true
+        }
+        group.transform?.grab(points)
     }
 
     private fun down(e: MotionEvent) {
         val i = e.actionIndex
+        val id = e.getPointerId(i)
         val x = e.getX(i)*scale
         val y = e.getY(i)*scale
-        if (tool == Tool.MOVE) {
-            val current = active.entries.firstOrNull { it.value.kind == Tool.MOVE }
-            if (current != null) {
-                val (id, g) = current
-                if (g.partner != null) return
-                val a = e.touch(id)
-                val b = Touch(x,y)
-                g.advance(a.x,a.y)
-                // Also allow pinching around a small island with both tips on blank paper.
-                val selected = if (g.transform != null) g else {
-                    Gesture(x,y,null).takeIf { it.transform != null }
-                        ?: Gesture((a.x+b.x)/2,(a.y+b.y)/2,null)
-                }
-                if (selected.transform == null) return
-                selected.first = null
-                selected.moving = true
-                selected.partner = e.getPointerId(i)
-                selected.transform.grab(a,b)
-                active[id] = selected
-                return
-            }
-        }
-        // A second simultaneous finger is never the second tap of a double tap.
         val first = pending?.takeIf {
-            e.eventTime-tapTime <= timeout && hypot(x-it.x,y-it.y) < 24*unit
+            active.isEmpty() && e.eventTime-tapTime <= timeout && hypot(x-it.x,y-it.y) < 24*unit
         }
         if (first != null) {
             removeCallbacks(commitTap)
             pending = null
         } else flushTap()
-        active[e.getPointerId(i)] = Gesture(x,y,first)
+        val g = Gesture(x,y,first)
+        if (tool == Tool.MOVE) startMove(e,id,Touch(x,y),g) else active[id] = g
     }
 
     private fun up(e: MotionEvent) {
         val i = e.actionIndex
-        val lifted = e.getPointerId(i)
-        val pair = active.entries.firstOrNull {
-            it.value.partner != null && (it.key == lifted || it.value.partner == lifted)
-        }
-        if (pair != null) {
-            val (id, gesture) = pair
-            val second = checkNotNull(gesture.partner)
-            val remaining = if (lifted == id) second else id
-            val transform = checkNotNull(gesture.transform)
-            transform.update(e.touch(id),e.touch(second))
-            transform.grab(e.touch(remaining))
-            gesture.partner = null
-            active.remove(id)
-            active[remaining] = gesture
-            return
-        }
-        val g = active.remove(lifted) ?: return
-        g.advance(e.getX(i)*scale,e.getY(i)*scale,true)
+        val g = active.remove(e.getPointerId(i)) ?: return
+        if (g.kind == Tool.MOVE) {
+            val remaining = e.contacts(g)
+            if (remaining.isNotEmpty()) {
+                g.transform?.grab(remaining)
+                return
+            }
+            if (g.transform != null) land(g)
+        } else g.advance(e.getX(i)*scale,e.getY(i)*scale,true)
         flushTap()
         when {
-            g.moving -> commit(g)
+            g.moving || active.isNotEmpty() -> commit(g)
             g.first != null -> fill(g.first!!)
             else -> {
                 pending = g
@@ -289,21 +352,22 @@ class Paper(context: Context) : View(context) {
     }
 
     override fun onTouchEvent(e: MotionEvent): Boolean {
+        if (tool == Tool.MOVE && e.actionMasked != MotionEvent.ACTION_CANCEL) updateMoves(e)
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> down(e)
-            MotionEvent.ACTION_MOVE -> for (i in 0 until e.pointerCount) {
-                val g = active[e.getPointerId(i)] ?: continue
-                val second = g.partner
-                if (second != null) {
-                    g.transform?.update(e.touch(e.getPointerId(i)),e.touch(second))
-                    continue
+            MotionEvent.ACTION_MOVE -> if (tool != Tool.MOVE) {
+                for (i in 0 until e.pointerCount) {
+                    val g = active[e.getPointerId(i)] ?: continue
+                    for (j in 0 until e.historySize)
+                        g.advance(e.getHistoricalX(i,j)*scale,e.getHistoricalY(i,j)*scale)
+                    g.advance(e.getX(i)*scale,e.getY(i)*scale)
                 }
-                for (j in 0 until e.historySize)
-                    g.advance(e.getHistoricalX(i,j)*scale,e.getHistoricalY(i,j)*scale)
-                g.advance(e.getX(i)*scale,e.getY(i)*scale)
             }
             MotionEvent.ACTION_POINTER_UP, MotionEvent.ACTION_UP -> up(e)
-            MotionEvent.ACTION_CANCEL -> active.clear()
+            MotionEvent.ACTION_CANCEL -> {
+                active.clear()
+                moveBase = null
+            }
         }
         invalidate()
         return true
