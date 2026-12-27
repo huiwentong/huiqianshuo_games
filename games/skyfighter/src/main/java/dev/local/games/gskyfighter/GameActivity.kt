@@ -42,8 +42,19 @@ internal class Cockpit(private val host: GameActivity, private val recordsOnly: 
     private fun art(id: Int, sample: Int) = checkNotNull(BitmapFactory.decodeResource(
         resources, id, BitmapFactory.Options().apply { inSampleSize = sample }
     ))
+    // A full bank frame covers 50/360 of the screen. Keep extra detail for dense displays.
+    private fun roll(id: Int) = art(id, if (resources.displayMetrics.widthPixels > 720) 2 else 4)
     private val radar = Radar(
-        art(R.drawable.skyfighter_pilot, 2), art(R.drawable.skyfighter_combo, 2),
+        Aircraft(
+            art(R.drawable.skyfighter_pilot, 2), art(R.drawable.skyfighter_combo, 2),
+            arrayOf(
+                roll(R.drawable.skyfighter_roll0), roll(R.drawable.skyfighter_roll1),
+                roll(R.drawable.skyfighter_roll2), roll(R.drawable.skyfighter_roll3),
+                roll(R.drawable.skyfighter_roll4), roll(R.drawable.skyfighter_roll5),
+                roll(R.drawable.skyfighter_roll6), roll(R.drawable.skyfighter_roll7)
+            ),
+            art(R.drawable.skyfighter_boost, 4), art(R.drawable.skyfighter_chute, 4)
+        ),
         art(R.drawable.skyfighter_sea, 1), art(R.drawable.skyfighter_supplies, 4),
         Kind.entries.associateWith { kind ->
             val id = when (kind) {

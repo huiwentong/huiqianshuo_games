@@ -52,7 +52,7 @@ internal class Campaign(val pilot: Pilot, saved: String?, recordsOnly: Boolean =
         val bytes = ByteArrayOutputStream()
         DataOutputStream(bytes).use { out ->
             with(out) {
-                writeInt(1)
+                writeInt(2)
                 writeInt(if (f.won) f.level + 1 else f.level)
                 writeInt(if (f.won) f.score else f.carried)
                 writeFloat(f.height)
@@ -61,6 +61,7 @@ internal class Campaign(val pilot: Pilot, saved: String?, recordsOnly: Boolean =
                 writeInt(f.seed)
                 writeInt(f.tick)
                 writeInt(f.score)
+                writeInt(f.kills)
                 writeFloat(f.hp)
                 writeFloat(f.plane.x)
                 writeFloat(f.plane.y)
@@ -128,7 +129,7 @@ internal class Campaign(val pilot: Pilot, saved: String?, recordsOnly: Boolean =
     private fun DataInputStream.number() = readFloat().also { require(it.isFinite()) }
 
     private fun DataInputStream.readFlight(profile: Pilot): Flight {
-        require(readInt() == 1)
+        val version = readInt().also { require(it in 1..2) }
         val level = readInt().also { require(it > 0) }
         val carried = readInt().also { require(it >= 0) }
         val height = number().also { require(it in 560f..900f) }
@@ -136,6 +137,8 @@ internal class Campaign(val pilot: Pilot, saved: String?, recordsOnly: Boolean =
         val f = Flight(profile,height,level,carried,seed=readInt())
         f.tick = readInt().also { require(it >= 0) }
         f.score = readInt().also { require(it >= carried) }
+        // V1 mixed kills and pickups in the score, so it cannot supply an exact count.
+        if (version >= 2) f.restoreKills(readInt())
         f.hp = number().also { require(it > 0 && it <= profile.maxHp) }
         f.plane.x = number()
         f.plane.y = number()
@@ -155,7 +158,7 @@ internal class Campaign(val pilot: Pilot, saved: String?, recordsOnly: Boolean =
             val e = if (kind.boss) {
                 require(f.boss?.kind == kind)
                 checkNotNull(f.boss).apply { this.x = x; this.y = y }
-            } else Enemy(kind,x,y,trigger,parent,slot)
+            } else Enemy(kind,x,y,trigger,parent,slot,level)
             e.hp = hp
             e.age = readInt()
             e.refill = readInt()

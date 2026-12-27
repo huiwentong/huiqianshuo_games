@@ -11,6 +11,11 @@ internal enum class Kind(val health: Int, val points: Int, val radius: Float) {
     SCOUT(50, 1, 12f), HUNTER(100, 2, 14f), ROCK(Int.MAX_VALUE, 0, 18f),
     CARRIER(500, 10, 37f), CRUISER(700, 20, 37f), FLAGSHIP(1000, 30, 42f);
     val boss get() = points >= 10
+
+    fun healthAt(level: Int): Float {
+        if (this == ROCK) return health.toFloat()
+        return health + (health * .06f).roundToInt() * (level - 1f)
+    }
 }
 internal enum class Pack(val label: String, val skill: String) {
     WIDE("弹道", "环射"), POWER("伤害", "清场"), BEAM("激光", "护盾")
@@ -45,8 +50,9 @@ internal class Shot(x: Float, y: Float, var dx: Float, var dy: Float, val damage
 internal class Drop(x: Float, y: Float, val pack: Pack) : Point(x, y)
 internal class Flash(x: Float, y: Float, val friendly: Boolean, var life: Int = 22) : Point(x, y)
 internal open class Enemy(val kind: Kind, x: Float, y: Float, val trigger: Float = 0f,
-                          val parent: Enemy? = null, val slot: Int = 0) : Point(x, y) {
-    var hp = kind.health.toFloat()
+                          val parent: Enemy? = null, val slot: Int = 0, level: Int = 1) : Point(x, y) {
+    val maxHp = kind.healthAt(level)
+    var hp = maxHp
     var age = 0
     var refill = 0
     var contactDelay = 0
@@ -54,8 +60,8 @@ internal open class Enemy(val kind: Kind, x: Float, y: Float, val trigger: Float
     var tracking = false
     open val lanes = 1
 }
-internal open class Cruiser(y: Float, kind: Kind = Kind.CRUISER) : Enemy(kind, 180f, y)
-internal class Flagship(y: Float) : Cruiser(y, Kind.FLAGSHIP) {
+internal open class Cruiser(y: Float, level: Int, kind: Kind = Kind.CRUISER) : Enemy(kind, 180f, y, level = level)
+internal class Flagship(y: Float, level: Int) : Cruiser(y, level, Kind.FLAGSHIP) {
     override val lanes = 3
 }
 
@@ -82,6 +88,47 @@ internal class JetWake {
     fun fall(age: Int) = dy[(head + age) % LENGTH]
 }
 
+// Roll advances one pose per simulation tick, independent of the screen refresh rate.
+internal class Maneuver {
+    companion object { const val BANK_FRAMES = 12 }
+    var bank = 0
+        private set
+    private var deployment = 0
+    var thrust = 0f
+        private set
+    val braking get() = deployment > 0
+    fun canopyFrame(tick: Int): Int =
+        if (deployment >= 11) 4 + (tick / 6) % 2 else (deployment - 1) / 2
+
+    fun clear() {
+        bank = 0
+        deployment = 0
+        thrust = 0f
+    }
+
+    fun update(dx: Float, dy: Float, peak: Float) {
+        val target = if (dx == 0f) 0 else dx.sign.toInt() *
+            (BANK_FRAMES * abs(dx) / peak).roundToInt().coerceIn(1, BANK_FRAMES)
+        bank += (target - bank).coerceIn(-1, 1)
+
+        // A direction reversal cuts the other effect immediately. On release, ease it out.
+        when {
+            dy < -.05f -> {
+                deployment = 0
+                thrust = (-dy / peak).coerceIn(.12f, 1f)
+            }
+            dy > .05f -> {
+                thrust = 0f
+                deployment = min(12, deployment + 1)
+            }
+            else -> {
+                thrust = max(0f, thrust - .18f)
+                deployment = max(0, deployment - 2)
+            }
+        }
+    }
+}
+
 // Coordinates are logical pixels. All timers advance only on simulation ticks (60 Hz).
 internal class Flight(val pilot: Pilot, val height: Float, val level: Int = 1, val carried: Int = 0,
                       rng: Random = Random.Default, var pixelScale: Float = 1f,
@@ -89,6 +136,7 @@ internal class Flight(val pilot: Pilot, val height: Float, val level: Int = 1, v
     var onCue: (Cue) -> Unit = {}
     val plane = Point(180f, height - 106)
     val wake = JetWake()
+    val maneuver = Maneuver()
     val enemies = mutableListOf<Enemy>()
     val shots = mutableListOf<Shot>()
     val drops = mutableListOf<Drop>()
@@ -108,14 +156,27 @@ internal class Flight(val pilot: Pilot, val height: Float, val level: Int = 1, v
     private var accelerationTicks = 0
     private var atTarget = 0
     private var target: Point? = null
-    private val growth = 1f + .025f * (level - 1)
     val bossRound = level % 4 == 0
+    val killTarget = if (bossRound) 0 else 5 + level
+    var kills = 0
+        private set
+    val waveInterval = 84 - 3 * min(14, level - 1)
+    private val pairInterval = max(2, 5 - (level - 1) / 4)
+    private val patrolLimit = min(5, 2 + (level - 1) / 4)
     val boss = if (!bossRound) null else when (Random(seed).nextInt(3)) {
-        0 -> Enemy(Kind.CARRIER, 180f, height / 4)
-        1 -> Cruiser(height / 4)
-        else -> Flagship(height / 4)
+        0 -> Enemy(Kind.CARRIER, 180f, height / 4, level = level)
+        1 -> Cruiser(height / 4, level)
+        else -> Flagship(height / 4, level)
     }
-    val won get() = hp > 0 && (boss?.let { it.hp <= 0 } ?: (tick >= 1800))
+    private val escortCount = if (boss == null) 0 else
+        (if (boss.kind == Kind.CARRIER) 5 else 3) + min(3, level / 4 - 1)
+
+    fun restoreKills(value: Int) {
+        require(if (bossRound) value == 0 else value in 0 until killTarget)
+        kills = value
+    }
+
+    val won get() = hp > 0 && (boss?.let { it.hp <= 0 } ?: (kills >= killTarget))
     val done get() = hp <= 0 || won
     val columns get() = min(4, 1 + buffs.count { it.first == Pack.WIDE })
     val laser get() = buffs.any { it.first == Pack.BEAM }
@@ -136,7 +197,7 @@ internal class Flight(val pilot: Pilot, val height: Float, val level: Int = 1, v
         pilot.stage = max(pilot.stage, level)
         boss?.let {
             enemies.add(it)
-            repeat(if (it.kind == Kind.CARRIER) 5 else 3) { slot -> escort(it, slot) }
+            repeat(escortCount) { slot -> escort(it, slot) }
         }
     }
 
@@ -194,6 +255,7 @@ internal class Flight(val pilot: Pilot, val height: Float, val level: Int = 1, v
                             plane.x = x
                             plane.y = y
                             wake.clear()
+                            maneuver.clear()
                             release()
                             announce(type.label)
                             return
@@ -233,12 +295,11 @@ internal class Flight(val pilot: Pilot, val height: Float, val level: Int = 1, v
 
     private fun escort(b: Enemy, slot: Int) {
         val kind = if (b.kind == Kind.CARRIER) Kind.SCOUT else Kind.HUNTER
-        enemies.add(Enemy(kind, b.x, b.y, height / 4, b, slot))
+        enemies.add(Enemy(kind, b.x, b.y, height / 4, b, slot, level))
     }
     private fun formation(b: Enemy) {
         val carrier = b.kind == Kind.CARRIER
-        val count = if (carrier) 5 else 3
-        val missing = (0 until count).firstOrNull { i -> enemies.none { it.parent === b && it.slot == i && it.hp > 0 } }
+        val missing = (0 until escortCount).firstOrNull { i -> enemies.none { it.parent === b && it.slot == i && it.hp > 0 } }
         if (missing == null) b.refill = 0
         else if (++b.refill >= (if (carrier) 60 else 180)) {
             escort(b, missing)
@@ -247,22 +308,27 @@ internal class Flight(val pilot: Pilot, val height: Float, val level: Int = 1, v
     }
 
     private fun spawn() {
-        // The same seed and tick reproduce future waves after a checkpoint.
-        if (tick % 99 != 1 && tick % 330 != 90) {
-            if (boss != null) formation(boss)
-            return
+        // Separate streams keep supply drops independent of the number of enemy planes.
+        if (tick % 330 == 90) {
+            val rng = Random(seed xor tick)
+            drops.add(Drop(rng.nextInt(40,321).toFloat(), -10f, Pack.entries.random(rng)))
         }
+        if (boss != null) return formation(boss)
+        if ((tick - 1) % waveInterval != 0) return
+        val wave = (tick - 1) / waveInterval + 1
         val rng = Random(seed xor tick)
-        if (boss != null) formation(boss)
-        else if (tick % 99 == 1) {
-            val kind = when (rng.nextInt(10)) {
-                0,1 -> Kind.ROCK
-                2,3 -> Kind.HUNTER
-                else -> Kind.SCOUT
-            }
-            enemies.add(Enemy(kind, rng.nextInt(25,336).toFloat(), -20f, height * (.2f + rng.nextFloat() * 2/15)))
+        val pair = wave % pairInterval == 0
+        val first = if (wave == 1) 180f else rng.nextInt(25,336).toFloat()
+        // Keep mirrored patrols in separate lanes. Escaped planes never exhaust the quota.
+        val other = if (first < 180f) first + 155f else first - 155f
+        repeat(if (pair) 2 else 1) { i ->
+            val hunter = wave > 1 && rng.nextInt(5) == 0 &&
+                enemies.count { it.kind == Kind.HUNTER } < patrolLimit
+            val kind = if (hunter) Kind.HUNTER else Kind.SCOUT
+            val trigger = height * (.2f + rng.nextFloat() * 2/15)
+            enemies.add(Enemy(kind, if (i == 0) first else other, -20f, trigger, level = level))
         }
-        if (tick % 330 == 90) drops.add(Drop(rng.nextInt(40,321).toFloat(), -10f, Pack.entries.random(rng)))
+        if (!pair && wave % 5 == 3) enemies.add(Enemy(Kind.ROCK, other, -20f))
     }
 
     private fun advance(e: Enemy) {
@@ -274,7 +340,7 @@ internal class Flight(val pilot: Pilot, val height: Float, val level: Int = 1, v
             e.kind.boss -> e.y = height / 4 + 9 * sin(tick / 45f)
             e.kind == Kind.ROCK -> { e.y += 1.35f; return }
             b != null && (e.kind == Kind.SCOUT || e.age < 75) -> {
-                val a = e.slot * (if (e.kind == Kind.SCOUT) 1.25664f else 2.0944f) + tick / 110f
+                val a = e.slot * (2f * PI.toFloat() / escortCount) + tick / 110f
                 e.x = b.x + 93 * cos(a)
                 e.y = b.y + 58 * sin(a)
             }
@@ -283,16 +349,16 @@ internal class Flight(val pilot: Pilot, val height: Float, val level: Int = 1, v
                 val angle = e.age / 67f + e.slot * 2f
                 val dx = (plane.x + 93*cos(angle)).coerceIn(16f,344f) - e.x
                 val dy = (plane.y + 93*sin(angle)).coerceIn(72f,height-58) - e.y
-                val k = min(1f, 1.85f * growth / hypot(dx,dy).coerceAtLeast(.01f))
+                val k = min(1f, 1.85f / hypot(dx,dy).coerceAtLeast(.01f))
                 e.x += dx*k
                 e.y += dy*k
             }
-            else -> e.y += 1.4f * growth
+            else -> e.y += 1.4f
         }
         if (e.kind == Kind.CARRIER || e.age % FIRE_INTERVAL != 0 || e.y < 48 || (e.kind == Kind.HUNTER && !e.tracking)) return
         val a = if (e.tracking) atan2(plane.y-e.y, plane.x-e.x) else PI.toFloat()/2
         repeat(e.lanes) {
-            shots.add(Shot(e.x + (it - e.lanes/2)*28, e.y, 3.3f*cos(a), 3.3f*sin(a), cappedDamage(10f * growth, e.lanes), false))
+            shots.add(Shot(e.x + (it - e.lanes/2)*28, e.y, 3.3f*cos(a), 3.3f*sin(a), cappedDamage(10f, e.lanes), false))
         }
     }
 
@@ -349,6 +415,7 @@ internal class Flight(val pilot: Pilot, val height: Float, val level: Int = 1, v
         if (enemies.any { it.hp <= 0 }) onCue(Cue.BURST)
         enemies.removeAll {
             if (it.hp <= 0) {
+                if (!bossRound && it.kind != Kind.ROCK && !it.kind.boss) kills++
                 award(it.kind.points)
                 flashes.add(Flash(it.x,it.y,false))
             }
@@ -365,7 +432,10 @@ internal class Flight(val pilot: Pilot, val height: Float, val level: Int = 1, v
         val oldX = plane.x
         val oldY = plane.y
         move()
-        wake.record(plane.x - oldX, plane.y - oldY)
+        val dx = plane.x - oldX
+        val dy = plane.y - oldY
+        wake.record(dx, dy)
+        maneuver.update(dx, dy, pilot.maxSpeed / 60f)
         spawn()
         drops.removeAll {
             it.y += 1.65f
