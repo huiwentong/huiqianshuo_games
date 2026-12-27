@@ -113,8 +113,10 @@ class FlightTest {
 
     @Test fun shotCadenceAndGrowthCap() {
         val f = game()
+        var fired = 0
+        f.onCue = { if (it == Cue.SHOT) fired++ }
         repeat(60) { f.step() }
-        check(f.shots.count { it.friendly && it.damage == 10f } == 3)
+        check(fired == 3 && f.shots.any { it.friendly && it.damage == 10f })
         repeat(5) { f.collect(Pack.WIDE); f.collect(Pack.POWER) }
         check(f.columns == 4 && abs(f.damage*3*f.columns-100) < .001f)
         f.immune = 700
@@ -220,14 +222,76 @@ class FlightTest {
         check(hunter.distance(f.plane.x,f.plane.y)<150f)
     }
 
+    @Test fun bankTraversesAllPosesAndCenters() {
+        val f = game()
+        f.steer(343f,f.plane.y)
+        val poses = mutableListOf(0)
+        repeat(36) { f.step(); poses.add(f.maneuver.bank) }
+        f.steer(17f,f.plane.y)
+        repeat(32) { f.step(); poses.add(f.maneuver.bank) }
+        check(poses.toSet() == (-12..12).toSet())
+        check(poses.zipWithNext().all { (a,b) -> abs(a-b) <= 1 })
+        f.release()
+        repeat(12) { f.step() }
+        check(f.maneuver.bank == 0)
+    }
+
+    @Test fun diagonalFlightCombinesBankAndExhaustOrBrake() {
+        val f = game()
+        f.steer(280f,150f)
+        repeat(36) { f.step() }
+        val m = f.maneuver
+        check(m.bank > 0 && m.thrust > .8f && !m.braking)
+        f.steer(90f,560f)
+        val frames = mutableSetOf<Int>()
+        repeat(24) {
+            f.step()
+            check(m.thrust == 0f && m.braking)
+            frames.add(m.canopyFrame(f.tick))
+        }
+        check(m.bank < 0 && frames == (0..5).toSet())
+        f.steer(200f,100f)
+        f.step()
+        check(!m.braking && m.thrust > 0f)
+        f.shots.add(Shot(f.plane.x,f.plane.y,0f,0f,10f,false))
+        f.trick(Trick.BLINK)
+        check(!m.braking && m.bank == 0 && m.thrust == 0f)
+    }
+
+    @Test fun harderWavesAndHealthScaleTogether() {
+        val stages = listOf(1,2,3,5,9,15).map { game(it) }
+        for (f in stages) {
+            f.immune = 2000
+            repeat(420) { f.shots.clear(); f.step() }
+            check(f.enemies.first().maxHp == 50f + 3*(f.level-1))
+            check(f.enemies.all { it.maxHp == it.kind.healthAt(f.level) })
+        }
+        check(stages.zipWithNext().all { (a,b) ->
+            b.waveInterval < a.waveInterval && b.killTarget > a.killTarget && b.enemies.size >= a.enemies.size
+        })
+        check(stages.last().enemies.size > stages.first().enemies.size)
+        val four = game(4)
+        val eight = game(8)
+        check(eight.boss!!.maxHp > four.boss!!.maxHp && eight.enemies.size == four.enemies.size + 1)
+        check(eight.enemies.all { it.hp == it.maxHp })
+    }
+
     @Test fun campaignWithAutomaticFire() {
         var carried = 0
         val pilot = Pilot()
         for (stage in 1..12) {
             val f = Flight(pilot,640f,stage,carried,Random(stage))
             f.immune = 7200
-            repeat(7200) { if (!f.done) f.step() }
-            check(f.won && f.score >= carried)
+            // Track descending targets, then return to the boss lane.
+            repeat(7200) {
+                if (!f.done) {
+                    val x = f.boss?.x ?: f.enemies.lastOrNull { it.kind == Kind.SCOUT && it.y < 290f }?.x
+                    if (x != null) f.steer(x,530f)
+                    if (f.skill == Pack.POWER) f.ultimate()
+                    f.step()
+                }
+            }
+            check(f.won && f.score >= carried) { "stage $stage, kills ${f.kills}, score ${f.score}" }
             check(f.bossRound == (stage % 4 == 0))
             check(f.score == pilot.balance && f.score == pilot.record)
             carried = f.score
@@ -235,13 +299,28 @@ class FlightTest {
         check(pilot.stage == 12)
     }
 
-    @Test fun survivalRewardAndUpgrade() {
-        val f=game()
-        f.immune=2000
-        repeat(1799) { f.step() }
-        check(!f.done)
+    @Test fun killsNotSurvivalOrPoints() {
+        val f = game()
+        f.tick = 1799
+        repeat(8) { f.collect(Pack.POWER) }
+        f.enemies.add(Enemy(Kind.SCOUT,10f,680f))
+        f.enemies.add(Enemy(Kind.ROCK,80f,140f))
         f.step()
-        check(f.won)
+        check(f.kills == 0 && !f.done && f.score > f.killTarget)
+        repeat(f.killTarget - 1) { f.enemies.add(Enemy(Kind.HUNTER,100f,128f)) }
+        f.ultimate()
+        f.step()
+        check(!f.done && f.kills == 5 && f.enemies.single().kind == Kind.ROCK)
+        f.enemies.add(Enemy(Kind.SCOUT,160f,200f))
+        f.shots.add(Shot(160f,200f,0f,0f,50f,true))
+        f.step()
+        check(f.won && f.kills == 6)
+        val score = f.score
+        f.step()
+        check(f.kills == 6 && f.score == score)
+    }
+
+    @Test fun permanentUpgrade() {
         val p=Pilot()
         val next=Flight(p,640f,2,12)
         next.collect(Pack.POWER)

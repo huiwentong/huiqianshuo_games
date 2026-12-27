@@ -7,7 +7,7 @@ import kotlin.math.*
 internal data class Button(val id: String, val rect: RectF)
 
 internal class Radar(
-    private val planes: Bitmap, private val combo: Bitmap, private val sea: Bitmap,
+    private val aircraft: Aircraft, private val sea: Bitmap,
     private val supplies: Bitmap, private val enemies: Map<Kind, Bitmap>
 ) {
     val buttons = mutableListOf<Button>()
@@ -54,12 +54,6 @@ internal class Radar(
     private val imagePaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val bounds = RectF()
     private val flash = LightingColorFilter(Color.WHITE, 0x00909090)
-    private val planeTiles = Array(8) { i ->
-        val sheet = if (i < 4) planes else combo
-        val col = i % 2
-        val row = i / 2 % 2
-        Rect(col*sheet.width/2, row*sheet.height/2, (col+1)*sheet.width/2, (row+1)*sheet.height/2)
-    }
     private val packTiles = Pack.entries.associateWith { pack ->
         val col = when (pack) { Pack.WIDE -> 0; Pack.POWER -> 1; Pack.BEAM -> 2 }
         Rect(col*supplies.width/3, 0, (col+1)*supplies.width/3, supplies.height)
@@ -116,15 +110,16 @@ internal class Radar(
 
     private fun jetTrails(f: Flight) {
         val wake = f.wake
-        var x = f.plane.x
+        val lean = f.maneuver.bank.toFloat() / Maneuver.BANK_FRAMES
+        var x = f.plane.x - 6.3f * lean
         var y = f.plane.y + 11f
         for (age in 0 until wake.size) {
             val t = age.toFloat() / JetWake.LENGTH
             val phase = (f.tick - age) * .83f
-            imagePaint.alpha = (225 * (1f - t) * (1f - t)).toInt()
+            imagePaint.alpha = ((if (f.maneuver.braking) 92 else 225) * (1f - t) * (1f - t)).toInt()
             for (side in sides) {
                 val swirl = sin(phase + side * 2f) + .45f * sin(phase * 2.6f)
-                val cx = x + side * (6.4f + 4.5f * t) + swirl * t * 2.1f
+                val cx = x + side * (6.4f - abs(lean)*1.5f + 4.5f * t) + swirl * t * 2.1f
                 val r = 2.9f + t * (6.2f + swirl)
                 bounds.set(cx-r, y-r, cx+r, y+r)
                 c.drawBitmap(mist,null,bounds,imagePaint)
@@ -188,11 +183,6 @@ internal class Radar(
         imagePaint.alpha = 255
     }
 
-    private fun player(x: Float, y: Float, halfSize: Float, tile: Int = 0) {
-        bounds.set(x-halfSize,y-halfSize,x+halfSize,y+halfSize)
-        c.drawBitmap(if (tile < 4) planes else combo, planeTiles[tile], bounds, imagePaint)
-    }
-
     private fun enemy(e: Enemy) {
         val x = e.x
         val y = e.y
@@ -206,9 +196,9 @@ internal class Radar(
         imagePaint.colorFilter = if (e.hit > 0) flash else null
         c.drawBitmap(enemies.getValue(e.kind),null,bounds,imagePaint)
         imagePaint.colorFilter = null
-        if (e.kind != Kind.ROCK && (e.hp < e.kind.health || e.kind.boss)) {
+        if (e.kind != Kind.ROCK && (e.hp < e.maxHp || e.kind.boss)) {
             box(x-r,y+half+1,2*r,3f,dark)
-            box(x-r,y+half+1,2*r*e.hp/e.kind.health,3f,coral)
+            box(x-r,y+half+1,2*r*e.hp/e.maxHp,3f,coral)
         }
     }
 
@@ -242,7 +232,7 @@ internal class Radar(
                 text("无敌打飞机",180f,mid-202,35f,white,true)
                 circle(180f,mid-104,68f,0x4059ecd3,1f)
                 circle(180f,mid-104,54f,0x334eaedd,1f)
-                player(180f,mid-106,69f)
+                aircraft.hangar(c,180f,mid-106)
                 text("可用积分   ${pilot.balance}     /     最佳   ${pilot.record}",180f,mid-9,14f,gold,true)
                 fun upgrade(part: Upgrade, x: Float, value: String, gain: String) {
                     buttons.add(Button(part.label,RectF(x,mid+10,x+102,mid+70)))
@@ -264,7 +254,8 @@ internal class Radar(
                 button("返回大厅",100f,mid+216,160f)
             }
             Page.READY -> if (f != null) {
-                text("第 ${f.level} 关",180f,mid-146,32f,white,true)
+                text("第 ${f.level} 关",180f,mid-163,32f,white,true)
+                text(objective(f),180f,mid-126,14f,aqua,true)
                 text("生命 ${ceil(f.hp).toInt()}    ·    本局 ${f.score} 分",180f,mid-96,16f,gold)
                 button("出击",38f,mid-48,284f,"继续游戏",true)
                 button("从头开始",38f,mid+10,284f)
@@ -291,7 +282,7 @@ internal class Radar(
                 text("作战指南",180f,mid-243,26f,white,true)
                 val rows = listOf(
                     "拖动战机  /  自动开火" to "0.7 秒达到极速，升级引擎可提高速度。",
-                    "生存 30 秒  /  每 4 关迎战首领" to "击毁首领过关。陨石撞击致命，无法弹反。",
+                    "普通关按击落数过关  /  每 4 关击毁首领" to "补给只加分。陨石撞击致命，无法弹反。",
                     "0.3 秒内完成手势" to "左右往返两次闪避 1 秒，画圈弹反 1 秒。",
                     "上下往返两次跃迁" to "危险在 50 像素以内时，瞬移至安全位置。",
                     "拾取补充包  /  双击战机放大招" to "弹道增列并可环射，伤害翻倍并可清场。",
@@ -305,7 +296,8 @@ internal class Radar(
                 button("返回机库",40f,mid+211,280f,primary=true)
             }
             Page.PAUSE -> {
-                text("飞行暂停",180f,mid-142,28f,white,true)
+                text("飞行暂停",180f,mid-158,28f,white,true)
+                if (f != null) text(objective(f),180f,mid-116,15f,gold,true)
                 button("音乐",38f,mid-82,136f, "音乐  "+if(audio.music)"开" else "关")
                 button("音效",186f,mid-82,136f,"音效  "+if(audio.sound)"开" else "关")
                 button("继续飞行",38f,mid-16,284f,primary=true)
@@ -316,6 +308,7 @@ internal class Radar(
             Page.WIN, Page.LOSS -> if (f!=null) {
                 text("第 ${f.level} 关",180f,mid-158,17f,muted)
                 text(if(f.won)"战区已通过" else "战机损毁",180f,mid-114,30f,if(f.won)aqua else coral,true)
+                text(objective(f),180f,mid-80,14f,white,true)
                 text("本关 +${f.score-f.carried}    本局 ${f.score}    最佳 ${pilot.record}",180f,mid-50,16f,gold)
                 button(if(f.won)"下一关" else "重试本关",38f,mid,284f,primary=true)
                 button("返回机库",38f,mid+58,284f)
@@ -323,6 +316,13 @@ internal class Radar(
             }
             Page.PLAY -> Unit
         }
+    }
+
+    private fun objective(f: Flight) = when (f.boss?.kind) {
+        Kind.CARRIER -> "航空母舰"
+        Kind.CRUISER -> "大型巡洋舰"
+        Kind.FLAGSHIP -> "超级宇宙母舰"
+        else -> "击落 ${f.kills}/${f.killTarget}"
     }
 
     private fun battle(f: Flight) {
@@ -334,7 +334,7 @@ internal class Radar(
             box(pilot.x-2,0f,4f,pilot.y,white)
         }
         for (e in f.enemies) enemy(e)
-        player(pilot.x,pilot.y,26f,f.planeTile)
+        aircraft.fly(c,f)
         cloudPass(f.tick)
         for (s in f.shots) {
             if (s.friendly) {
@@ -360,13 +360,7 @@ internal class Radar(
         box(14f,34f,96f,6f,tile)
         box(14f,34f,96*f.hp/f.pilot.maxHp,6f,if (f.hp <= f.pilot.maxHp * .25f) coral else aqua)
         text("第 ${f.level} 关",160f,17f,14f,white,true)
-        val status = when (f.boss?.kind) {
-            Kind.CARRIER -> "航空母舰"
-            Kind.CRUISER -> "大型巡洋舰"
-            Kind.FLAGSHIP -> "超级宇宙母舰"
-            else -> "${(1859-f.tick)/60} 秒"
-        }
-        text(status,160f,37f,if (f.bossRound) 10f else 12f,if (f.bossRound) gold else muted)
+        text(objective(f),160f,37f,if (f.bossRound) 10f else 12f,gold,true)
         text("${f.score} 分",238f,27f,16f,gold,true)
         button("暂停",286f,5f,68f)
         box(0f,h-46,360f,46f,dark,0f)
@@ -381,7 +375,7 @@ internal class Radar(
             text(name+(end?.let { " ${(it-f.tick+59)/60}s" } ?: ""),155f+77*i,h-23,12f,if(end!=null)aqua else muted)
         }
         if (f.tick<f.until || f.tick<155) {
-            val s = if(f.tick<f.until) f.message else if(f.bossRound)"击毁首领" else "按住战机拖动 · 生存 30 秒"
+            val s = if(f.tick<f.until) f.message else if(f.bossRound)"击毁首领" else "按住战机拖动 · 击落 ${f.killTarget} 架敌机"
             box(75f,66f,210f,29f,0xce132843.toInt())
             text(s,180f,80f,13f,white,true)
         }
