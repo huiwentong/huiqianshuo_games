@@ -43,6 +43,18 @@ class FlightTest {
         check(f.speed == 0f)
     }
 
+    @Test fun planeArtFollowsActivePacks() {
+        val tiles = listOf(0, 1, 2, 4, 3, 5, 6, 7)
+        for (mask in tiles.indices) {
+            val f = game()
+            for (pack in Pack.entries) if ((mask and (1 shl pack.ordinal)) != 0) f.collect(pack)
+            check(f.planeTile == tiles[mask])
+            f.tick = 599
+            f.step()
+            check(f.planeTile == 0)
+        }
+    }
+
     @Test fun combatCues() {
         val f = game()
         val heard = mutableListOf<Cue>()
@@ -51,13 +63,34 @@ class FlightTest {
         check(heard == listOf(Cue.SHOT))
         f.collect(Pack.BEAM)
         f.ultimate()
-        check(heard.takeLast(2) == listOf(Cue.SUPPLY, Cue.SHIELD))
+        check(heard == listOf(Cue.SHOT))
         f.immune = 0
         f.hp = 130f
         repeat(2) { f.shots.add(Shot(f.plane.x,f.plane.y,0f,0f,10f,false)) }
         f.step()
-        check(heard.takeLast(2) == listOf(Cue.HIT,Cue.LOW))
-        check(heard.count { it == Cue.LOW } == 1)
+        check(heard == listOf(Cue.SHOT, Cue.HIT))
+        f.enemies.add(Enemy(Kind.SCOUT, f.plane.x, 140f).apply { hp = 1f })
+        f.step()
+        check(heard == listOf(Cue.SHOT, Cue.HIT, Cue.BURST))
+    }
+
+    @Test fun wakeFollowsMotionAndResetsAtBlink() {
+        val f = game()
+        f.steer(330f, 200f)
+        repeat(24) { f.step() }
+        check(f.wake.drift(0) < 0 && f.wake.fall(0) > 1.9f)
+        f.steer(20f, 560f)
+        f.step()
+        check(f.wake.drift(0) > 0 && f.wake.drift(1) < 0)
+        f.release()
+        repeat(JetWake.LENGTH) { f.step() }
+        check(f.wake.size == JetWake.LENGTH)
+        check((0 until f.wake.size).all { f.wake.drift(it) == 0f })
+        f.shots.add(Shot(f.plane.x, f.plane.y, 0f, 0f, 1f, false))
+        f.trick(Trick.BLINK)
+        check(f.wake.size == 0)
+        f.wake.record(999f, 999f)
+        check(f.wake.fall(0) > 0f)
     }
 
     @Test fun gesturesWithinWindow() {
